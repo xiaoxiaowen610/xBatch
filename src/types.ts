@@ -86,6 +86,14 @@ export interface WorkspaceData {
 
 export type SaveState = 'loading' | 'local' | 'pending' | 'syncing' | 'synced' | 'error';
 
+export interface PublishHold {
+  intentId: string;
+  draftId: string;
+  body: string;
+  postUrl: string;
+  publishedAt: string;
+}
+
 export interface SessionInfo {
   userId: string;
   email: string;

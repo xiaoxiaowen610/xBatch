@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { execSync } from 'node:child_process';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 import { deferred } from './fixtures';
@@ -6,24 +7,38 @@ import { deferred } from './fixtures';
 const source = readFileSync('public/sw.js', 'utf8');
 type TestRequest = { method: string; url: string; mode: string };
 type FetchEvent = { request: TestRequest; respondWith: ReturnType<typeof vi.fn> };
+type LifecycleEvent = { waitUntil: ReturnType<typeof vi.fn> };
 
-function createWorker() {
-  const listeners = new Map<string, (event: FetchEvent) => void>();
+function createWorker(scriptSource = source) {
+  const listeners = new Map<string, (event: unknown) => void>();
   const stored = new Map<string, Response>();
+  const cacheKeys = new Set<string>();
   const cache = {
     put: vi.fn(async (key: string | TestRequest, response: Response) => {
       stored.set(typeof key === 'string' ? key : key.url, response);
     }),
+    addAll: vi.fn(async (urls: string[]) => {
+      for (const url of urls) {
+        stored.set(url, new Response(`precached:${url}`, { status: 200 }));
+      }
+    }),
   };
   const fetchMock = vi.fn();
   const caches = {
-    open: vi.fn(async () => cache),
+    open: vi.fn(async (name: string) => {
+      cacheKeys.add(name);
+      return cache;
+    }),
+    keys: vi.fn(async () => Array.from(cacheKeys)),
+    delete: vi.fn(async (name: string) => cacheKeys.delete(name)),
     match: vi.fn(async (key: string | TestRequest) => stored.get(typeof key === 'string' ? key : key.url)),
   };
-  runInNewContext(source, {
+  runInNewContext(scriptSource, {
     self: {
       location: { origin: 'https://workbench.example' },
-      addEventListener: (type: string, listener: (event: FetchEvent) => void) => listeners.set(type, listener),
+      skipWaiting: vi.fn(),
+      clients: { claim: vi.fn() },
+      addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
     },
     caches,
     fetch: fetchMock,
@@ -31,8 +46,22 @@ function createWorker() {
   });
   return {
     cache,
+    caches,
+    cacheKeys,
     stored,
     fetchMock,
+    async install() {
+      let pending: Promise<unknown> | undefined;
+      const event: LifecycleEvent = { waitUntil: vi.fn((promise: Promise<unknown>) => { pending = promise; }) };
+      listeners.get('install')!(event);
+      await pending;
+    },
+    async activate() {
+      let pending: Promise<unknown> | undefined;
+      const event: LifecycleEvent = { waitUntil: vi.fn((promise: Promise<unknown>) => { pending = promise; }) };
+      listeners.get('activate')!(event);
+      await pending;
+    },
     dispatch(request: TestRequest) {
       let response: Promise<Response> | undefined;
       const event: FetchEvent = {
@@ -105,5 +134,33 @@ describe('Service Worker 缓存边界', () => {
     await expect(response).resolves.toBe(unavailable);
     expect(worker.cache.put).not.toHaveBeenCalled();
     expect(worker.stored.get('/')).toBe(cached);
+  });
+
+  it('构建后的 Service Worker 预缓存带哈希入口资源，首次打开后直接断网刷新也能命中缓存', async () => {
+    if (!existsSync('dist/sw.js') || !existsSync('dist/index.html')) {
+      execSync('npm run build', { stdio: 'ignore' });
+    }
+    const builtSw = readFileSync('dist/sw.js', 'utf8');
+    const builtHtml = readFileSync('dist/index.html', 'utf8');
+    const entryUrls = Array.from(builtHtml.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g), (match) => match[1]);
+    expect(entryUrls.length).toBeGreaterThanOrEqual(2);
+
+    const worker = createWorker(builtSw);
+    worker.cacheKeys.add('x-batch-shell-old');
+    await worker.install();
+    await worker.activate();
+
+    expect(worker.cacheKeys.has('x-batch-shell-old')).toBe(false);
+    expect(Array.from(worker.cacheKeys)).toEqual([expect.stringMatching(/^x-batch-shell-[0-9a-f]{10}$/)]);
+
+    worker.fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    const nav = await worker.dispatch({ method: 'GET', url: 'https://workbench.example/', mode: 'navigate' }).response;
+    await expect(nav?.text()).resolves.toBe('precached:/');
+
+    for (const assetPath of entryUrls) {
+      const res = await worker.dispatch({ method: 'GET', url: `https://workbench.example${assetPath}`, mode: 'cors' }).response;
+      await expect(res?.text()).resolves.toBe(`precached:${assetPath}`);
+    }
+    expect(worker.fetchMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { postIdFromUrl, samePostUrl } from './drafts';
 import type { Asset, Draft, DraftConflict, Publication, SyncOperation, WorkspaceData } from '../types';
 
 const DATABASE = 'x-batch.workspace';
@@ -72,6 +73,67 @@ export async function markAssetSynced(id: string) {
   if (asset) await database.put('assets', { ...asset, synced: true });
 }
 
+export function unsyncedReferencedAssets(workspace: Pick<WorkspaceData, 'drafts' | 'publications' | 'assets' | 'outbox'>): Asset[] {
+  const referenced = new Set<string>();
+  for (const draft of workspace.drafts) {
+    for (const id of draft.assetIds) referenced.add(id);
+  }
+  for (const publication of workspace.publications) {
+    for (const id of publication.assetIds) referenced.add(id);
+  }
+  const queued = new Set(
+    workspace.outbox
+      .filter((operation): operation is Extract<SyncOperation, { entity: 'asset' }> => operation.entity === 'asset')
+      .map((operation) => operation.asset.id),
+  );
+  return workspace.assets.filter((asset) => !asset.synced && referenced.has(asset.id) && !queued.has(asset.id));
+}
+
+export async function queuePendingAssetsLocal() {
+  const database = await db();
+  const transaction = database.transaction(['drafts', 'publications', 'assets', 'outbox'], 'readwrite');
+  const [drafts, publications, assets, operations] = await Promise.all([
+    transaction.objectStore('drafts').getAll(),
+    transaction.objectStore('publications').getAll(),
+    transaction.objectStore('assets').getAll(),
+    transaction.objectStore('outbox').getAll(),
+  ]);
+  const pending = unsyncedReferencedAssets({ drafts, publications, assets, outbox: operations });
+  if (!pending.length) {
+    await transaction.done;
+    return;
+  }
+  const now = new Date().toISOString();
+  const draftsById = new Map(drafts.map((draft) => [draft.id, draft]));
+  const queuedDraftIds = new Set(
+    operations
+      .filter((operation): operation is Extract<SyncOperation, { entity: 'draft' }> => operation.entity === 'draft')
+      .map((operation) => operation.draft.id),
+  );
+  for (const asset of pending) {
+    const ownerDraft = draftsById.get(asset.draftId);
+    if (ownerDraft && ownerDraft.version === 0 && !queuedDraftIds.has(ownerDraft.id)) {
+      const queuedDraft = { ...ownerDraft, queuedRevision: ownerDraft.localRevision };
+      await transaction.objectStore('drafts').put(queuedDraft);
+      await transaction.objectStore('outbox').put({
+        operationId: crypto.randomUUID(),
+        entity: 'draft',
+        queuedAt: now,
+        baseVersion: ownerDraft.version,
+        draft: queuedDraft,
+      } satisfies SyncOperation);
+      queuedDraftIds.add(ownerDraft.id);
+    }
+    await transaction.objectStore('outbox').put({
+      operationId: crypto.randomUUID(),
+      entity: 'asset',
+      queuedAt: now,
+      asset,
+    } satisfies SyncOperation);
+  }
+  await transaction.done;
+}
+
 export async function queueDraftLocal(draftId: string) {
   const database = await db();
   const transaction = database.transaction(['drafts', 'assets', 'outbox'], 'readwrite');
@@ -113,10 +175,11 @@ export async function updatePublicationLocal(publication: Publication, operation
   const transaction = database.transaction(['publications', 'outbox'], 'readwrite');
   const store = transaction.objectStore('publications');
   const existing = await store.index('byIntent').get(publication.intentId);
+  const targetPostId = postIdFromUrl(publication.postUrl);
+  const related = (item: Publication) => item.draftId === publication.draftId || item.intentId === publication.intentId || Boolean(targetPostId && postIdFromUrl(item.postUrl) === targetPostId);
   if (!operation && publication.synced) {
     const records = await store.getAll();
     const operations = await transaction.objectStore('outbox').getAll();
-    const related = (item: Publication) => item.draftId === publication.draftId || item.intentId === publication.intentId;
     const pending = operations.some((item) => item.entity === 'publication' && related(item.publication));
     if (pending || records.some((item) => related(item) && !item.synced)) {
       await transaction.done;
@@ -128,7 +191,7 @@ export async function updatePublicationLocal(publication: Publication, operation
   await store.put(publication);
   if (operation && operation.entity === 'publication') {
     const operations = await transaction.objectStore('outbox').getAll();
-    const pending = operations.filter((item): item is Extract<SyncOperation, { entity: 'publication' }> => item.entity === 'publication' && (item.publication.intentId === publication.intentId || item.publication.draftId === publication.draftId));
+    const pending = operations.filter((item): item is Extract<SyncOperation, { entity: 'publication' }> => item.entity === 'publication' && related(item.publication));
     const retained = pending[0];
     await transaction.objectStore('outbox').put({
       ...operation,
@@ -146,13 +209,25 @@ export async function acknowledgePublication(operation: Extract<SyncOperation, {
   const transaction = database.transaction(['publications', 'outbox'], 'readwrite');
   const publications = transaction.objectStore('publications');
   const records = await publications.getAll();
-  const related = (item: Publication) => item.draftId === remote.draftId || item.intentId === operation.publication.intentId || item.intentId === remote.intentId;
-  const existing = records.find((item) => item.intentId === operation.publication.intentId) || records.find((item) => item.intentId === remote.intentId) || records.find((item) => item.draftId === remote.draftId);
+  const remotePostId = postIdFromUrl(remote.postUrl);
+  const opPostId = postIdFromUrl(operation.publication.postUrl);
+  const related = (item: Publication) => {
+    const itemPostId = postIdFromUrl(item.postUrl);
+    return item.draftId === remote.draftId
+      || item.intentId === operation.publication.intentId
+      || item.intentId === remote.intentId
+      || Boolean(itemPostId && (itemPostId === remotePostId || itemPostId === opPostId));
+  };
+  const existing = records.find((item) => item.intentId === operation.publication.intentId)
+    || records.find((item) => item.intentId === remote.intentId)
+    || records.find((item) => item.draftId === remote.draftId)
+    || (remotePostId ? records.find((item) => postIdFromUrl(item.postUrl) === remotePostId) : undefined)
+    || (opPostId ? records.find((item) => postIdFromUrl(item.postUrl) === opPostId) : undefined);
   const operations = await transaction.objectStore('outbox').getAll();
   const pending = operations.filter((item): item is Extract<SyncOperation, { entity: 'publication' }> => item.entity === 'publication' && related(item.publication));
   await Promise.all(pending.map((item) => transaction.objectStore('outbox').delete(item.operationId)));
   await Promise.all(records.filter((item) => item.id !== remote.id && related(item)).map((item) => publications.delete(item.id)));
-  if (existing && existing.postUrl !== operation.publication.postUrl && existing.postUrl !== remote.postUrl) {
+  if (existing && existing.postUrl !== operation.publication.postUrl && existing.postUrl !== remote.postUrl && !samePostUrl(existing.postUrl, remote.postUrl)) {
     const latest = { ...remote, postUrl: existing.postUrl, synced: false };
     await publications.put(latest);
     await transaction.objectStore('outbox').put({
@@ -169,16 +244,29 @@ export async function savePublicationLocal(publication: Publication, operation?:
   const transaction = database.transaction(['publications', 'outbox'], 'readwrite');
   const store = transaction.objectStore('publications');
   const records = await store.getAll();
-  const existing = records.find((item) => item.intentId === publication.intentId) || records.find((item) => item.draftId === publication.draftId);
+  const postId = postIdFromUrl(publication.postUrl);
+  const existing = records.find((item) => item.intentId === publication.intentId)
+    || records.find((item) => item.draftId === publication.draftId)
+    || (postId ? records.find((item) => postIdFromUrl(item.postUrl) === postId) : undefined);
   const saved = existing || publication;
   if (!existing) await store.put(publication);
   if (operation?.entity === 'publication' && !saved.synced) {
     const operations = await transaction.objectStore('outbox').getAll();
-    const duplicate = operations.some((item) => item.entity === 'publication' && (item.publication.intentId === saved.intentId || item.publication.draftId === saved.draftId));
+    const savedPostId = postIdFromUrl(saved.postUrl);
+    const duplicate = operations.some((item) => item.entity === 'publication' && (
+      item.publication.intentId === saved.intentId
+      || item.publication.draftId === saved.draftId
+      || Boolean(savedPostId && postIdFromUrl(item.publication.postUrl) === savedPostId)
+    ));
     if (!duplicate) await transaction.objectStore('outbox').put({ ...operation, publication: saved });
   }
   await transaction.done;
   return saved;
+}
+
+export async function getOutboxOperation(operationId: string) {
+  const database = await db();
+  return database.get('outbox', operationId);
 }
 
 export async function removeOutbox(operationOrId: string | Extract<SyncOperation, { entity: 'draft' }>) {
@@ -230,21 +318,24 @@ export async function replaceFromCloud(draft: Draft) {
   await transaction.done;
 }
 
-export async function mergeDraftFromCloud(remote: Draft) {
+export async function mergeDraftFromCloud(remote: Draft): Promise<boolean> {
   const database = await db();
   const transaction = database.transaction(['drafts', 'outbox', 'conflicts'], 'readwrite');
   const local = await transaction.objectStore('drafts').get(remote.id);
   if (local && local.version >= remote.version) {
     await transaction.done;
-    return;
+    return false;
   }
   const operations = await transaction.objectStore('outbox').getAll();
   const pending = operations.some((operation) => operation.entity === 'draft' && operation.draft.id === remote.id);
   const conflict = await transaction.objectStore('conflicts').index('byDraft').get(remote.id);
+  let merged = false;
   if (!pending && !conflict && (!local || local.queuedRevision >= local.localRevision)) {
     await transaction.objectStore('drafts').put(remote);
+    merged = true;
   }
   await transaction.done;
+  return merged;
 }
 
 export async function deleteAssetLocal(id: string) {
@@ -266,6 +357,11 @@ export async function setMeta(key: string, value: string) {
 export async function getMeta(key: string) {
   const database = await db();
   return (await database.get('meta', key))?.value;
+}
+
+export async function deleteMeta(key: string) {
+  const database = await db();
+  await database.delete('meta', key);
 }
 
 export async function clearWorkspace() {

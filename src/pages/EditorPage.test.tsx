@@ -56,6 +56,41 @@ describe('编辑器输入与图片', () => {
     await waitFor(() => expect(onToast).toHaveBeenCalledWith('保存失败，请复制正文备份后重试'));
     expect(onToast).not.toHaveBeenCalledWith('已加入待发布库存');
   });
+
+  it('无本地未保存改动时自动接收云端新版，连续输入时不被旧回执覆盖', async () => {
+    const v1 = makeDraft({ version: 1, title: '初始标题', body: '电脑旧正文' });
+    const onSave = vi.fn(async (next: Draft) => next);
+    const { rerender } = render(<EditorPage draft={v1} assets={[]} saveState="synced" online onSave={onSave} onCopy={vi.fn()} onBack={vi.fn()} onNew={vi.fn()} onConfirm={vi.fn()} onToast={vi.fn()} />);
+    expect(screen.getByLabelText('稿件正文')).toHaveValue('电脑旧正文');
+
+    const v2 = { ...v1, version: 2, body: '手机改后的新正文' };
+    rerender(<EditorPage draft={v2} assets={[]} saveState="synced" online onSave={onSave} onCopy={vi.fn()} onBack={vi.fn()} onNew={vi.fn()} onConfirm={vi.fn()} onToast={vi.fn()} />);
+    expect(screen.getByLabelText('稿件正文')).toHaveValue('手机改后的新正文');
+
+    fireEvent.change(screen.getByLabelText('稿件标题'), { target: { value: '电脑新标题' } });
+    await waitFor(() => expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({
+      version: 2,
+      title: '电脑新标题',
+      body: '手机改后的新正文',
+    }), []));
+
+    fireEvent.change(screen.getByLabelText('稿件正文'), { target: { value: '正在继续输入的新段落' } });
+    rerender(<EditorPage draft={{ ...v2, title: '电脑新标题', version: 3 }} assets={[]} saveState="syncing" online onSave={onSave} onCopy={vi.fn()} onBack={vi.fn()} onNew={vi.fn()} onConfirm={vi.fn()} onToast={vi.fn()} />);
+    expect(screen.getByLabelText('稿件正文')).toHaveValue('正在继续输入的新段落');
+  });
+
+  it('未填写标题的长文标为就绪时保持空标题，不把首行写死进标题字段', async () => {
+    const untitled = makeDraft({ kind: 'long', title: '', body: '长文第一行\n长文第二行' });
+    const { onSave } = renderEditor(untitled);
+    fireEvent.click(screen.getByRole('button', { name: '标为就绪' }));
+    await waitFor(() => expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({
+      id: untitled.id,
+      kind: 'long',
+      title: '',
+      body: '长文第一行\n长文第二行',
+      status: 'ready',
+    })));
+  });
 });
 
 describe('安全渲染', () => {

@@ -24,6 +24,22 @@ create table public.assets (
   created_at timestamptz not null default now()
 );
 
+create or replace function public.extract_x_post_id(p_url text)
+returns text
+language sql
+immutable
+strict
+set search_path = ''
+as $$
+  select coalesce(
+    (regexp_match(
+      trim(p_url),
+      '^https://(?:[a-zA-Z0-9-]+\.)*x\.com(?:/[^?#]*)?/status/([0-9]+)(?:[/?#]|$)'
+    ))[1],
+    ''
+  );
+$$;
+
 create table public.publications (
   id uuid primary key,
   owner_id uuid not null references auth.users(id) on delete cascade,
@@ -37,12 +53,16 @@ create table public.publications (
   asset_ids uuid[] not null default '{}',
   channel text not null default 'x' check (channel = 'x'),
   published_at timestamptz not null,
-  post_url text not null default '',
+  post_url text not null default '' check (trim(post_url) = '' or public.extract_x_post_id(post_url) <> ''),
   created_at timestamptz not null default now(),
   foreign key (owner_id, draft_id) references public.drafts(owner_id, id),
   unique (owner_id, intent_id),
   unique (owner_id, draft_id)
 );
+
+create unique index publications_owner_post_id_idx
+  on public.publications (owner_id, public.extract_x_post_id(post_url))
+  where public.extract_x_post_id(post_url) <> '';
 
 alter table public.drafts enable row level security;
 alter table public.assets enable row level security;
@@ -124,8 +144,13 @@ as $$
 declare
   saved public.publications;
   owned_draft public.drafts;
+  v_post_id text;
 begin
   if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
+  v_post_id := public.extract_x_post_id(coalesce(p_post_url, ''));
+  if trim(coalesce(p_post_url, '')) <> '' and v_post_id = '' then
+    raise exception 'INVALID_POST_URL';
+  end if;
   select * into owned_draft from public.drafts where id = p_draft_id and owner_id = auth.uid() for update;
   if not found then raise exception 'DRAFT_NOT_OWNED'; end if;
   select * into saved from public.publications where owner_id = auth.uid() and intent_id = p_intent_id for update;
@@ -133,7 +158,17 @@ begin
   if not found then
     select * into saved from public.publications where owner_id = auth.uid() and draft_id = p_draft_id for update;
   end if;
+  if not found and v_post_id <> '' then
+    select * into saved from public.publications where owner_id = auth.uid() and public.extract_x_post_id(post_url) = v_post_id for update;
+    if found then return saved; end if;
+  end if;
   if found then
+    if v_post_id <> '' and exists (
+      select 1 from public.publications
+      where owner_id = auth.uid() and id <> saved.id and public.extract_x_post_id(post_url) = v_post_id
+    ) then
+      raise exception 'POST_URL_ALREADY_RECORDED';
+    end if;
     if saved.intent_id = p_intent_id and saved.post_url is distinct from p_post_url then
       update public.publications set post_url = p_post_url where id = saved.id returning * into saved;
     elsif saved.post_url = '' and p_post_url <> '' then

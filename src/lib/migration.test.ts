@@ -40,6 +40,15 @@ describe('Supabase 迁移静态防线（不代替真实 RLS 验收）', () => {
     expect(trigger).not.toContain('new.post_url <> old.post_url');
   });
 
+  it('按账号与非空 X 帖子编号防重，拦截重复确认与重复补链', () => {
+    const normalized = migration.replace(/\s+/g, ' ');
+    const definition = normalized.split('create or replace function public.record_publication(')[1].split('$$;')[0];
+    expect(normalized).toContain('create or replace function public.extract_x_post_id(p_url text)');
+    expect(normalized).toContain('create unique index publications_owner_post_id_idx on public.publications (owner_id, public.extract_x_post_id(post_url)) where public.extract_x_post_id(post_url) <> \'\'');
+    expect(definition).toContain('public.extract_x_post_id(post_url) = v_post_id for update');
+    expect(definition).toContain("raise exception 'POST_URL_ALREADY_RECORDED'");
+  });
+
   it('Storage 桶保持私有，策略同时限定桶和所有者目录', () => {
     expect(migration).toContain("values ('x-batch-assets', 'x-batch-assets', false)");
     for (const action of ['select', 'insert', 'update', 'delete']) {

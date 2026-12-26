@@ -45,5 +45,13 @@ export function validatePostUrl(value: string) {
 }
 
 export function postIdFromUrl(value: string) {
-  return value.match(/\/status\/(\d+)/)?.[1] || '';
+  const trimmed = value.trim();
+  if (!trimmed || !validatePostUrl(trimmed)) return '';
+  return new URL(trimmed).pathname.match(/\/status\/(\d+)(?:\/|$)/)?.[1] || '';
+}
+
+export function samePostUrl(a: string, b: string) {
+  const first = postIdFromUrl(a);
+  const second = postIdFromUrl(b);
+  return Boolean(first && second && first === second);
 }

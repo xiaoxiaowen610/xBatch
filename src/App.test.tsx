@@ -95,4 +95,43 @@ describe('完整手动发布流程', () => {
     expect(screen.getByRole('link', { name: '查看原帖' })).toHaveAttribute('href', 'https://x.com/example/status/123456');
     expect(screen.getByRole('link', { name: '查看原帖' })).toHaveAttribute('rel', 'noopener noreferrer');
   });
+
+  it('修改实际正文、链接和时间后暂存核对，不计入发帖数且重开完整回填', async () => {
+    await openApp();
+    await createDraft('准备发布的原始短帖');
+    fireEvent.click(screen.getByRole('button', { name: '标为就绪' }));
+    expect(await screen.findByRole('heading', { name: '准备好就发这一条' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
+    fireEvent.change(await screen.findByLabelText('实际正文'), { target: { value: '暂存后的实际发出正文' } });
+    fireEvent.change(screen.getByLabelText('原帖链接（可稍后补）'), { target: { value: 'https://x.com/example/status/654321' } });
+    fireEvent.change(screen.getByLabelText('实际发布时间'), { target: { value: '2026-12-26T08:30' } });
+    fireEvent.click(screen.getByRole('button', { name: '暂存核对' }));
+
+    await waitFor(() => expect(screen.queryByRole('heading', { name: '确认发布记录' })).not.toBeInTheDocument());
+    expect((await loadWorkspace()).publications).toHaveLength(0);
+    expect(screen.getByRole('heading', { name: '准备好就发这一条' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
+    expect(await screen.findByLabelText('实际正文')).toHaveValue('暂存后的实际发出正文');
+    expect(screen.getByLabelText('原帖链接（可稍后补）')).toHaveValue('https://x.com/example/status/654321');
+    expect(screen.getByLabelText('实际发布时间')).toHaveValue('2026-12-26T08:30');
+  });
+
+  it('无标题长文标为就绪后复制不重复首行，显式标题长文保留标题', async () => {
+    const writeText = mockClipboard();
+    await openApp();
+    await createDraft('长文第一行摘要\n长文第二行细节');
+    fireEvent.click(screen.getByRole('button', { name: '长文' }));
+    fireEvent.click(screen.getByRole('button', { name: '标为就绪' }));
+
+    expect(await screen.findByRole('heading', { name: '准备好就发这一条' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '复制正文' }));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('长文第一行摘要\n长文第二行细节'));
+
+    fireEvent.click(screen.getAllByRole('button', { name: '编辑' })[0]);
+    fireEvent.change(await screen.findByLabelText('稿件标题'), { target: { value: '显式长文标题' } });
+    fireEvent.click(screen.getByRole('button', { name: '复制' }));
+    await waitFor(() => expect(writeText).toHaveBeenLastCalledWith('显式长文标题\n\n长文第一行摘要\n长文第二行细节'));
+  });
 });

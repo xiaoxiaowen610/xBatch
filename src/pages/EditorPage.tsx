@@ -21,21 +21,46 @@ interface EditorPageProps {
 }
 
 function MarkdownPreview({ draft }: { draft: Draft }) {
-  return <div className="markdown-preview">{draft.kind === 'long' && draft.title && <h3># {draft.title}</h3>}{draft.body.split('\n').map((line, index) => {
+  return <div className="markdown-preview">{draft.kind === 'long' && draft.title.trim() && <h3># {draft.title.trim()}</h3>}{draft.body.split('\n').map((line, index) => {
     if (/^#{1,6}\s/.test(line)) return <h3 key={index}>{line.replace(/^#{1,6}\s+/, '')}</h3>;
     if (/^-\s/.test(line)) return <div className="preview-list-item" key={index}>• {line.replace(/^-\s+/, '')}</div>;
     return <p key={index}>{plainText(line) || ' '}</p>;
   })}</div>;
 }
 
+function sameDraftContent(a: Draft, b: Draft) {
+  return a.title === b.title
+    && a.body === b.body
+    && a.topic === b.topic
+    && a.kind === b.kind
+    && a.status === b.status
+    && a.assetIds.length === b.assetIds.length
+    && a.assetIds.every((id, index) => id === b.assetIds[index]);
+}
+
 export function EditorPage({ draft: initialDraft, assets, saveState, online, onSave, onCopy, onBack, onNew, onConfirm, onToast }: EditorPageProps) {
   const [draft, setDraft] = useState(initialDraft);
   const [view, setView] = useState<'write' | 'preview'>('write');
+  const baselineRef = useRef(initialDraft);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const draftAssets = assets.filter((asset) => draft.assetIds.includes(asset.id));
 
-  useEffect(() => { setDraft(initialDraft); }, [initialDraft.id]);
+  useEffect(() => {
+    const baseline = baselineRef.current;
+    if (initialDraft.id !== baseline.id) {
+      baselineRef.current = initialDraft;
+      setDraft(initialDraft);
+      return;
+    }
+    setDraft((current) => {
+      if (sameDraftContent(current, baseline) || sameDraftContent(current, initialDraft)) {
+        baselineRef.current = initialDraft;
+        return initialDraft;
+      }
+      return current;
+    });
+  }, [initialDraft]);
 
   const update = (next: Draft, additions: Asset[] = []) => {
     setDraft(next);
@@ -79,7 +104,7 @@ export function EditorPage({ draft: initialDraft, assets, saveState, online, onS
 
   const markReady = async () => {
     if (!draft.body.trim()) return onToast('先写下正文，再标为就绪');
-    const next = { ...draft, status: 'ready' as const, title: draft.title.trim() || draft.body.trim().split('\n')[0].slice(0, 38) };
+    const next = { ...draft, status: 'ready' as const, title: draft.title.trim() };
     await onSave(next);
     onToast('已加入待发布库存');
     onBack();

@@ -1,5 +1,6 @@
 const CACHE = 'x-batch-shell-v1';
-const SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/icon.svg', '/icon-maskable.svg'];
+const PRECACHE_ASSETS = [];
+const SHELL = Array.from(new Set(['/', '/manifest.webmanifest', '/favicon.svg', '/icon.svg', '/icon-maskable.svg', ...PRECACHE_ASSETS]));
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -23,6 +24,8 @@ self.addEventListener('fetch', (event) => {
   }
   event.respondWith(caches.match(request).then(async (cached) => {
     if (cached) return cached;
+    const byPath = url.search ? undefined : await caches.match(url.pathname);
+    if (byPath) return byPath;
     const response = await fetch(request);
     if (response.ok) {
       await (await caches.open(CACHE)).put(request, response.clone());

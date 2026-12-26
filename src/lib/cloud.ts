@@ -198,7 +198,13 @@ export async function fetchDraft(session: SessionInfo, id: string) {
   return data ? fromDraftRow(data as DraftRow) : null;
 }
 
-export async function fetchRemoteWorkspace(session: SessionInfo) {
+export interface RemoteAssetFailure {
+  id: string;
+  name: string;
+  message: string;
+}
+
+export async function fetchRemoteWorkspace(session: SessionInfo, knownAssetIds: ReadonlySet<string> = new Set()) {
   const [draftResult, publicationResult, assetResult] = await Promise.all([
     supabase!.from('drafts').select('*').eq('owner_id', session.userId),
     supabase!.from('publications').select('*').eq('owner_id', session.userId),
@@ -209,12 +215,22 @@ export async function fetchRemoteWorkspace(session: SessionInfo) {
   if (assetResult.error) throw assetResult.error;
   const drafts = (draftResult.data as DraftRow[]).map(fromDraftRow);
   const publications = (publicationResult.data as PublicationRow[]).map(fromPublicationRow);
-  const assets = await Promise.all((assetResult.data as AssetRow[]).map(async (row): Promise<Asset> => {
-    const { data, error } = await supabase!.storage.from('x-batch-assets').download(row.storage_path);
-    if (error) throw error;
-    return { id: row.id, draftId: row.draft_id, blob: data, mimeType: row.mime_type, name: row.name, createdAt: row.created_at, synced: true };
+  const missingRows = (assetResult.data as AssetRow[]).filter((row) => !knownAssetIds.has(row.id));
+  const assets: Asset[] = [];
+  const assetErrors: RemoteAssetFailure[] = [];
+  await Promise.all(missingRows.map(async (row) => {
+    try {
+      const { data, error } = await supabase!.storage.from('x-batch-assets').download(row.storage_path);
+      if (error || !data) {
+        assetErrors.push({ id: row.id, name: row.name, message: error?.message || '配图下载失败' });
+        return;
+      }
+      assets.push({ id: row.id, draftId: row.draft_id, blob: data, mimeType: row.mime_type, name: row.name, createdAt: row.created_at, synced: true });
+    } catch (reason) {
+      assetErrors.push({ id: row.id, name: row.name, message: reason instanceof Error ? reason.message : '配图下载失败' });
+    }
   }));
-  return { drafts, publications, assets };
+  return { drafts, publications, assets, assetErrors };
 }
 
 export async function updatePublicationUrl(session: SessionInfo, id: string, postUrl: string) {

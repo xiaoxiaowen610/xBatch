@@ -43,9 +43,11 @@ describe('X 原帖链接', () => {
     expect(validatePostUrl(value)).toBe(false);
   });
 
-  it('从有效链接提取平台帖子 ID', () => {
+  it('从有效链接提取平台帖子 ID，并忽略不同分享参数识别同一帖子', () => {
     const url = 'https://x.com/example/status/123456?ref=1';
     expect(validatePostUrl(url)).toBe(true);
     expect(postIdFromUrl(url)).toBe('123456');
+    expect(postIdFromUrl('https://www.x.com/other/status/123456/photo/1?s=46')).toBe('123456');
+    expect(postIdFromUrl('https://evil.example/?next=https://x.com/example/status/123456')).toBe('');
   });
 });

@@ -23,8 +23,8 @@ function StatusIcon({ state, online }: { state: SaveState; online: boolean }) {
 }
 
 export function SaveStatus({ state, online, compact = false }: { state: SaveState; online: boolean; compact?: boolean }) {
-  const label = !online ? '离线可用' : state === 'syncing' ? '同步中' : state === 'pending' ? '待同步' : state === 'synced' ? '已同步' : state === 'loading' ? '正在打开' : '已保存到本机';
-  return <span className={`save-status ${state === 'pending' ? 'is-pending' : ''}`} title={label}><StatusIcon state={state} online={online} />{compact ? '' : label}</span>;
+  const label = !online ? '离线可用' : state === 'syncing' ? '同步中' : state === 'error' ? '同步失败' : state === 'pending' ? '待同步' : state === 'synced' ? '已同步' : state === 'loading' ? '正在打开' : '已保存到本机';
+  return <span className={`save-status ${state === 'pending' ? 'is-pending' : ''} ${state === 'error' ? 'is-error' : ''}`.trim()} title={label}><StatusIcon state={state} online={online} />{compact ? '' : label}</span>;
 }
 
 interface ShellProps {
