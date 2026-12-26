@@ -1,0 +1,1102 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>X Batch · 创作工作台</title><style>
+:root{--blue:#305ff5;--ink:#191f2c;--muted:#707989;--soft:#f4f6fa;--line:#e8ebf1;--paper:#fff;--light:#ebf1ff;--green:#189569;--canvas:#f6f8fb;--side:222px;--radius:14px;--ease:cubic-bezier(.16,1,.3,1)}
+*{box-sizing:border-box}
+html{background:var(--canvas);font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+body,h1,h2,h3,h4,p,figure{margin:0}
+body{min-width:310px} button,input,select,textarea{font:inherit;color:inherit}button,a,select{touch-action:manipulation;cursor:pointer}
+button{border:0;background:none;padding:0;transition:transform .14s var(--ease),background-color .15s,color .15s}a{text-decoration:none;color:inherit}button:active,a:active{transform:scale(.97)}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #93b6ff;outline-offset:2px}
+textarea,input,select{background:white;border:1px solid #dce0e9;border-radius:9px;padding:10px 12px;min-width:0;max-width:100%}
+textarea{resize:vertical;line-height:1.75} input::placeholder,textarea::placeholder{color:#9198a6}
+:where(h1,h2,h3,h4,strong,b){font-weight:600} h1{font-size:29px;letter-spacing:-.8px;line-height:1.3;font-weight:650} h2{font-size:17px;letter-spacing:-.27px;line-height:1.5}h3{font-size:15px}svg{display:block;flex-shrink:0;vertical-align:middle}img{max-width:100%;display:block}
+.row,.between,.btn,.iconbtn,.brand,.navitem,.timer,.label,.tag,.profile,.phonebar{display:flex;align-items:center;gap:8px}
+.row>div,.between>div,.grow{min-width:0}.between,.phonebar{justify-content:space-between}.grow{flex:1}.wrap{flex-wrap:wrap}.muted,.sub{color:var(--muted)}.sub{font-size:13px}.tiny{font-size:12px;color:var(--muted)}.blue,.link{color:var(--blue)}.link{font-weight:500}.ellipsis{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.col{display:flex;flex-direction:column;gap:14px}.sep{height:1px;background:var(--line);margin:18px 0}.gap{gap:15px}
+.btn,.iconbtn{display:inline-flex;justify-content:center;white-space:nowrap;font-size:14px;line-height:1.3;font-weight:500;min-height:39px;gap:7px;padding:0 15px;border-radius:9px;box-shadow:0 0 0 1px #dfe3eb inset,0 1px 2px #1a2b4b06;background:#fff}
+.btn.primary{color:white;background:var(--blue);box-shadow:inset 0 0 0 1px #264ed536,0 2px 4px #2954d61c}
+.btn.ghost,.iconbtn{box-shadow:none;background:none;color:#606b7d}.iconbtn{padding:0;min-height:35px;width:35px;flex-shrink:0}.btn.small{padding:0 11px;min-height:33px;gap:6px;font-size:13px}.btn.black{background:#17191d;color:white;box-shadow:none}.danger{color:#c43f41}
+.panel{border-radius:var(--radius);background:white;box-shadow:0 0 0 1px #e5e9f0,0 2px 5px #19345305;min-width:0}.pad{padding:22px}.badge,.tag{background:var(--soft);color:var(--muted);font-size:12px;white-space:nowrap;padding:3px 8px;border-radius:6px;line-height:1.5}.tag{width:fit-content;display:inline-flex;gap:4px}.tag.live{color:var(--blue);background:var(--light)}.tag.ok{background:#e9f8f0;color:#147651}.tag.warn{color:#a75b14;background:#fff3e3}
+#sidebar{position:fixed;inset:0 auto 0 0;width:var(--side);background:#fff;border-right:1px solid #e4e7ee;display:flex;flex-direction:column;z-index:4;padding:0 16px;overflow:auto}
+.brand{gap:10px;padding:0 10px;height:85px;flex-shrink:0;font-size:22px;font-family:"Helvetica Neue",Arial,sans-serif;letter-spacing:-1px;font-weight:730}
+.brand i{margin-left:auto;color:#8992a1}.logo{color:var(--blue)}
+.sidebarSearch{margin:2px 4px 27px;padding:0 10px;height:37px;flex-shrink:0;background:#f6f7f9;border-radius:8px;color:#7a8291;font-size:13px;text-align:left}
+kbd{font:11px/1.5 -apple-system,sans-serif;color:#848b98;background:#fff;border:1px solid #e6e9ed;border-radius:4px;padding:0 4px}.sidecaption{display:block;color:#9097a6;font-size:12px;font-weight:500;padding:0 13px 10px}
+.navitem{border-radius:9px;min-height:44px;flex:none;padding:0 13px;gap:13px;margin-bottom:3px;color:#50596b;font-weight:500;font-size:14px;width:100%;text-align:left}
+.navitem.current{color:var(--blue);background:#edf2ff;font-weight:600}.navitem .count{margin-left:auto;font-size:12px;color:#7b8599;font-weight:500}
+.sidefoot{margin-top:auto;padding-top:24px}.profile{border-top:1px solid var(--line);margin:14px 2px 0;padding:20px 4px;gap:10px;width:calc(100% - 4px);text-align:left}
+.avatar{display:inline-grid;place-items:center;width:36px;height:36px;background:#eaf3ff;border-radius:50%;border:1px solid #1722310a;overflow:hidden;flex:none}.avatar img{width:100%;height:100%;object-fit:cover;object-position:36% 50%}
+.bookmark{display:flex;align-items:center;gap:13px;font-size:13px;color:#556074;height:35px;width:100%;padding:0 14px;border-radius:7px}
+main{margin-left:var(--side);padding:0 clamp(24px,3.5vw,68px) 50px;min-width:0}.inside{max-width:1232px;margin:0 auto}
+.heading{height:108px;gap:20px}.heading .left{gap:16px}.heading .actions{gap:12px}.daystamp{font-size:14px;color:#737e90;display:flex;gap:8px;align-items:center}
+.workgrid{display:grid;grid-template-columns:minmax(0,1fr) clamp(305px,28.5%,370px);gap:24px;align-items:start}
+.stack{display:grid;gap:20px;min-width:0}.nextpanel{min-width:0}
+.sectionhead{padding:21px 24px 19px;gap:16px}.tabbar{padding:3px;display:inline-flex;align-items:center;background:#f2f4f8;border-radius:9px;gap:2px}
+.tabbar button{padding:5px 15px;color:#697386;font-size:13px;font-weight:500;white-space:nowrap;border-radius:7px}
+.tabbar button.selected{background:white;color:var(--ink);box-shadow:0 1px 4px #1724421c,0 0 0 1px #1e293b05}
+.sectionhead .iconbtn{margin-right:-9px}.schedule{padding:0 24px 6px}
+.slot{position:relative;display:flex;align-items:stretch;gap:14px}
+.track{width:18px;position:relative;display:flex;justify-content:center;flex:none}
+.track:before,.track:after{content:"";position:absolute;width:1.5px;background:#e4e8f0;top:0;height:34px;left:calc(50% - .75px)}
+.track:after{top:34px;bottom:0;height:auto}.slot:first-child .track:before,.slot:last-child .track:after{display:none}
+.done .track:before,.done .track:after,.nextslot .track:before{background:#bdd2ff}
+.marker{z-index:1;margin-top:25px;height:18px;width:18px;display:grid;place-items:center;background:#fff;border-radius:50%;border:1.6px solid #cbd1dc;box-shadow:0 0 0 4px #fff}
+.done .marker{background:#ebf8f2;color:#12a36b;border:1.5px solid #3bb580}
+.nextslot .marker{border:4.5px solid var(--blue);box-shadow:0 0 0 4px #e7eeff}
+.slotmain{min-width:0;flex:1;border-bottom:1px solid var(--line)}.slot:last-child .slotmain{border:0}
+.slotline{min-height:68px;gap:12px}.timer{font:600 15px/1.4 "Helvetica Neue",Arial,sans-serif;letter-spacing:.15px;color:#535c6d;flex:none}
+.nextslot .timer{color:var(--blue)}.nextslot .slotline{min-height:65px}.slotname{font-size:14px;text-align:left;font-weight:500}.done .slotname{color:#60697a}.posted{font-size:12px;color:#21926a;white-space:nowrap}.slotline .iconbtn{margin:0 -7px 0 -4px}
+.headline{font-size:18px;font-weight:600;line-height:1.5;letter-spacing:-.3px;display:block;text-align:left}.postbody{font-size:14px;line-height:1.8;white-space:pre-line;color:#495367;margin:8px 0 15px;overflow-wrap:anywhere}
+.cover{width:100%;border-radius:10px;display:block;overflow:hidden;background:#eff4fc;position:relative}.cover img{width:100%;object-fit:cover;max-height:275px;aspect-ratio:2.78/1}.cover span{background:#0b182f66;color:white;bottom:10px;right:10px;border-radius:6px;position:absolute;padding:6px;opacity:0}
+.inlinepost{padding:0 0 20px;animation:arrive .23s var(--ease)}.posttools{margin-top:18px;gap:10px}.posttools .btn{min-height:37px;font-size:13px;padding:0 14px}.quiet{font-size:13px;color:#616c7f}
+.addslot{font-size:13px;color:var(--muted);display:flex;align-items:center;justify-content:center;gap:7px;border-top:1px solid var(--line);height:51px;width:100%}
+.progressinfo{display:flex;gap:20px;align-items:center;margin:20px 0 23px}.ring{width:84px;height:84px;flex:none;position:relative}.ring svg{width:100%;height:100%}.ring b{position:absolute;inset:0;display:grid;place-content:center;font-size:20px;letter-spacing:-.6px}
+.progressnum{font-size:27px;letter-spacing:-.9px;font-weight:650}.progressnum small{font-weight:500;font-size:16px;color:#858e9e;letter-spacing:0}.progressdigits{justify-content:space-around;flex:1;gap:20px;border-top:1px solid var(--line);padding-top:17px}.progressdigits>button{flex:1;text-align:left}.progressdigits>i{height:32px;width:1px;background:var(--line)}
+.number{font-size:20px;letter-spacing:-.5px;font-weight:600}.progressdigits .number{display:flex;align-items:center;gap:8px}.number i{font-style:normal;color:var(--green);font-weight:500;font-size:12px}
+.minilist{margin:8px 0 0}.mini{display:flex;align-items:center;min-width:0;gap:12px;padding:15px 0;width:100%}.mini+.mini{border-top:1px solid var(--line)}.mini .iconbtn{margin-right:-7px;color:#8892a3}.mini .grow{text-align:left;overflow:hidden}.mini strong{font-weight:500;display:block;font-size:14px}.mini .tiny{display:block;margin-top:3px}
+.tmark{display:grid;place-items:center;width:38px;height:38px;border-radius:10px;flex-shrink:0}.panel .link{font-size:13px}.pale{background:var(--light);color:var(--blue);box-shadow:none}.minilist .mini:last-child{padding-bottom:6px}
+.quicknote{resize:none;background:#f7f9fc;border:0;width:100%;height:74px;margin:14px 0 6px;font-size:13px;line-height:1.7}
+@keyframes arrive{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+.hide,.mobile,.phonebar,.bottom{display:none!important}
+
+
+.sheet-bg,.preview-bg{position:fixed;inset:0;background:#1622374d;display:flex;align-items:center;justify-content:center;z-index:20;padding:24px;animation:fade .15s ease-out}
+@keyframes fade{from{opacity:0}}
+.sheet{background:#fff;width:min(490px,100%);max-height:92dvh;overflow-y:auto;border-radius:18px;box-shadow:0 16px 70px #1c2d4a21;overscroll-behavior:contain;animation:arrive .23s var(--ease)}
+.sheet>.between{position:sticky;top:0;background:#fff;border-bottom:1px solid var(--line);padding:16px 22px;z-index:2}
+.sheetbody{padding:20px 22px 22px}.field{display:grid;gap:7px;font-size:13px;color:#505b70;text-align:left}.field input,.field textarea,.field select{width:100%;color:var(--ink);font-size:14px}
+.sheet .mini{padding:12px 0}.menuline{width:100%;display:flex;align-items:center;border-radius:8px;gap:12px;padding:13px;text-align:left}.toast{position:fixed;bottom:34px;left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;z-index:50;background:#171e2e;color:white;padding:12px 20px;border-radius:12px;box-shadow:0 4px 16px #1c293821;animation:fade .15s}
+.slotpicker{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.slotpicker button{max-width:100%;overflow:hidden;text-align:left;border:1px solid var(--line);padding:13px;border-radius:10px}
+.draftline{display:flex;gap:14px;align-items:center;padding:18px 0}.draftline+.draftline{border-top:1px solid var(--line)}
+.draftline .dtitle{font-weight:550;font-size:15px;display:block;margin-bottom:4px;text-align:left}.checkpick{width:17px;height:17px;accent-color:var(--blue);cursor:pointer;flex:none}
+.empty{font-size:14px;color:var(--muted);padding:36px 0;text-align:center}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.summary>div+div{border-left:1px solid var(--line);padding-left:20px}
+.preview-bg{z-index:60;flex-direction:column;gap:13px;background:#202b40bd;overscroll-behavior:contain;padding:17px}
+.preview-bg iframe{flex:0 1 825px;max-height:calc(100dvh - 94px);width:394px;background:white;max-width:100%;border:7px solid #202630;border-radius:36px;box-shadow:0 10px 60px #0b182533}.preview-bg .between{width:min(390px,100%);color:white}.preview-bg .iconbtn{color:white}
+.collapse #sidebar{width:76px;padding:0 12px}.collapse main{margin-left:76px}.collapse .navitem,.collapse .sidebarSearch,.collapse .brand,.collapse .profile{justify-content:center;padding:0}.collapse .sidecaption,.collapse .bookmark,.collapse .tlabel,.collapse .count,.collapse .brand strong,.collapse .brand i,.collapse .profile .grow,.collapse .profile>svg,.collapse .sidebarSearch span,.collapse .sidebarSearch kbd{display:none}
+@media(hover:hover){.btn:hover,.navitem:not(.current):hover,.iconbtn:hover,.menuline:hover,.bookmark:hover,.slotpicker button:hover,.addslot:hover{background:#f1f4fa;color:var(--blue)}.btn.primary:hover{background:#1d4fe9;color:white}.btn.black:hover{background:#353b46;color:white}.mini .grow:hover strong,.slotname:hover,.dtitle:hover,.headline:hover,.link:hover{color:var(--blue)}.cover:hover span{opacity:1}}
+@media(min-width:1550px){:root{--side:245px}.heading{height:120px}.workgrid{gap:28px}.postbody{font-size:15px}.slotline{min-height:75px}.heading h1{font-size:31px}}
+@media(max-width:1230px){:root{--side:188px}main{padding-inline:24px}.workgrid{gap:18px;grid-template-columns:minmax(0,1fr) 285px}.schedule{padding-inline:19px}.pad{padding:18px}.slot{gap:12px}.sectionhead{padding-inline:19px}.progressinfo{gap:14px}#sidebar{padding-inline:11px}.heading{height:90px}.bartext{display:none}.posttools .btn{padding:0 11px}}
+@media(min-width:761px) and (max-width:1070px){:root{--side:76px}#sidebar{padding:0 11px}.navitem,.sidebarSearch,.brand,.profile{justify-content:center;padding:0}.sidecaption,.bookmark,.tlabel,.count,.brand strong,.brand i,.profile .grow,.profile>svg,.sidebarSearch span,.sidebarSearch kbd{display:none}.heading{gap:9px}.heading .actions{gap:8px}.workgrid{grid-template-columns:minmax(0,1fr) 261px}.posttools{gap:4px}.posttools .btn{padding-inline:8px}.ring{width:70px;height:70px}.slotline{gap:9px}.mini{gap:8px}}
+@media(max-width:937px){.workgrid{grid-template-columns:minmax(0,1fr)}.stack{grid-template-columns:1fr 1fr}.stack .scratch{display:none}}
+@media(max-width:760px){
+:root{--side:0px;--radius:14px}
+#sidebar,.desktop,.daystamp svg,.heading .actions .desk,.slot .posted{display:none!important}
+.mobile{display:flex!important}.phonebar{display:flex!important;height:58px;padding:0 16px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:3}.phonebar .brand{height:auto;padding:0;font-size:19px;gap:7px}.phonebar .logo{width:27px;height:27px}.phonebar .avatar{width:30px;height:30px}.phonebar .iconbtn{width:37px}.phonebar .row{gap:10px}
+main,.collapse main{margin:0;padding:0 16px calc(110px + env(safe-area-inset-bottom))}.inside{max-width:580px}.heading{height:81px;gap:6px}.heading h1{font-size:23px;letter-spacing:-.5px}.heading .left{display:block}.daystamp{font-size:12px;margin-top:3px}.heading .actions{gap:8px}.heading .actions .btn{min-height:36px;font-size:13px;padding:0 11px;gap:5px}.heading .actions .btn svg{width:16px}.phoneprogress{font-size:12px;color:var(--muted);text-align:right;padding:5px 0}.phoneprogress b{font-weight:600;color:var(--blue)}.steps{height:5px;display:flex;gap:4px;margin-top:6px}.steps i{height:5px;border-radius:3px;width:22px;background:#e1e6ef}.steps i.fill{background:var(--blue)}
+.stack{grid-template-columns:1fr;gap:15px}.stack .progressbox{display:none}.sectionhead{padding:16px}.sectionhead h2{font-size:16px}.sectionhead .tabbar button{padding:5px 12px}.workgrid{gap:16px}
+.schedule{padding:0 15px 3px;display:flex;flex-direction:column}.slot{gap:0}.slot.isactive{order:-1}.slot.isactive .track{display:none}.slot.isactive .slotmain{width:100%;padding-top:0;border-bottom:1px solid var(--line)}.slot:not(.isactive) .slotline{min-height:56px;gap:9px}.slot .slotline{gap:7px}.slot.isactive .slotline{min-height:32px;margin-bottom:6px}.slot .track{width:15px;margin-right:8px}.slot .marker{width:14px;height:14px;margin-top:21px}.track:before,.track:after{display:none}.slot .timer{font-size:13px}.slotname{font-size:13px}.slot .iconbtn{margin:0 -6px}.slot.isactive .timer{font-size:15px}.inlinepost{padding:0 0 15px}.headline{font-size:17px;line-height:1.55}.postbody{margin:8px 0 13px;font-size:14px;line-height:1.68}.posttools{gap:7px;margin-top:14px;justify-content:space-around}.posttools .btn{font-size:13px;min-height:40px;gap:5px;padding:0 10px;flex:1}.posttools .btn svg{width:16px}.cover img{aspect-ratio:2.38}.nextslot .timer:before{content:'';width:7px;height:7px;background:var(--blue);border-radius:50%}
+.btn{min-height:41px}.iconbtn{min-height:38px}.pad{padding:17px}.sheet-bg{padding:0;align-items:flex-end}.sheet{border-radius:19px 19px 0 0;max-height:90dvh;width:100%;padding-bottom:env(safe-area-inset-bottom)}.sheet>.between{padding:12px 18px}.sheetbody{padding:17px}.toast{bottom:97px}.draftline{gap:9px;flex-wrap:wrap}.draftline .tmark{display:none}.draftline .dtitle{font-size:14px}.draftline .grow{flex-basis:48%}.draftline .sub{font-size:12px}.draftline .btn{font-size:12px;padding:0 9px}.draftline .row{gap:5px}.summary>div+div{padding-left:10px}.summary .progressnum{font-size:23px}
+.bottom{display:flex!important;align-items:center;justify-content:space-around;background:white;box-shadow:0 -1px 0 #e1e5ee,0 -5px 15px #16223804;position:fixed;z-index:5;bottom:0;left:0;right:0;padding:8px 4px calc(9px + env(safe-area-inset-bottom))}.bottom a{flex:1;display:grid;place-items:center;gap:3px;color:#788295;font-size:11px}.bottom a.current{color:var(--blue);font-weight:600}.bottom a svg{width:21px;height:21px}.bottom .newpost{display:grid;place-items:center;background:var(--blue);color:white;margin:0 9px;width:44px;height:44px;border-radius:14px}
+}
+@media(max-width:375px){main{padding-inline:12px}.posttools{gap:5px}.posttools .btn{font-size:12px;padding:0 7px}.heading .actions .btn{padding:0 9px}.slotline .tag{padding:3px 6px}.phonebar .row{gap:6px}}
+@media(prefers-reduced-motion:reduce){*,*::after,*::before{animation:none!important;transition:none!important}}
+
+
+@media(max-width:760px){
+ .draftline:has(.checkpick){display:grid;grid-template-columns:22px 1fr;gap:6px 8px;padding:14px 0}
+ .draftline:has(.checkpick) .row{grid-column:2;justify-content:flex-end;gap:10px}
+ .draftline:has(.checkpick) .tag{margin-right:auto}.draftline .checkpick{margin:0}
+ .editor .ed-write{max-height:32dvh}
+ .toolsend{gap:7px}
+ .slotname{line-height:1.65}
+ .slot:not(.isactive) .slotline{min-height:53px}
+ .slot .marker{margin-top:19px}
+ .slot .tag:not(.live):not(.warn):not(.ok){display:none}
+ .editor .ed-foot{padding-block:11px}
+}
+@media(max-width:380px){.toolsend{gap:4px}.headline{font-size:16px}.postbody{font-size:13.5px}.tabbar button{padding:5px 12px}}
+@media(max-width:353px){.tabbar button{padding:5px 9px}.toolsend .btn{padding-inline:4px}.postbody{font-size:13px}}
+
+
+@media(min-width:938px) and (max-height:830px){
+ .heading{height:82px}.sectionhead{padding-block:15px 10px}.slotline,.nextslot .slotline{min-height:58px}.marker{margin-top:20px}.track:before{height:29px}.track:after{top:29px}
+ .inlinepost{padding-bottom:15px}.posttools{margin-top:14px}.postbody{margin-bottom:12px}.cover img{aspect-ratio:3.1;max-height:28vh}
+ .progressinfo{margin:14px 0 17px}.progressdigits{padding-top:12px}.progressbox{padding-block:17px}.mini{padding:12px 0}.sidefoot{padding-top:10px}
+ .navitem{min-height:40px}.profile{padding-block:14px}.brand{height:74px}#sidebar .sep{margin-block:13px}.sidebarSearch{margin-bottom:18px}
+}
+
+
+.editor{display:grid;grid-template-columns:minmax(0,1.68fr) minmax(316px,1fr);gap:20px;align-items:start;font-size:14px;min-width:0}
+.editor .ed-paper,.editor .ed-inspect{min-width:0;position:relative;padding:0;overflow:visible}
+.editor button{white-space:nowrap}
+.editor .ed-switch{display:flex;align-items:center;gap:3px;padding:4px;background:var(--soft);border-radius:10px}
+.editor .ed-switch button,.editor .ed-tabs button{border:0;background:none;font:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);gap:6px;font-size:13px;padding:7px 14px;line-height:18px;border-radius:7px;font-weight:500}
+.editor .ed-switch button.on{background:white;color:var(--ink);box-shadow:0 1px 3px #09283b1f}
+.editor .ed-top{padding:17px 24px 4px;gap:8px;flex-wrap:wrap}
+.ed-saving,.ed-quiet{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;line-height:1.5}
+.editor input.ed-title,.editor textarea.ed-write{display:block;border:none;background:none;outline:none;color:var(--ink);border-radius:0;box-shadow:none;resize:none;width:100%;padding:0;margin:0;font-family:inherit}
+.editor input.ed-title{font-size:23px;font-weight:650;letter-spacing:-.03em;line-height:1.5;height:40px}
+.editor textarea.ed-write{font-size:16px;line-height:1.82;min-height:210px;max-height:56vh;overflow:auto;white-space:pre-wrap}
+.editor input.ed-title:focus-visible,.editor textarea.ed-write:focus-visible{outline:none;caret-color:var(--blue)}
+.editor .ed-pad:focus-within{box-shadow:inset 2px 0 0 var(--blue)}
+.ed-pad{padding:12px 26px}
+.ed-pad.ed-body{padding-top:19px;padding-bottom:22px;min-height:280px}
+.editor .ed-tools{border-block:1px solid var(--line);padding:4px 17px;display:flex;align-items:center;gap:2px;flex-wrap:wrap}
+.ed-tools .iconbtn{height:34px;width:34px;color:var(--muted)}
+.ed-tools .ed-div{margin:0 6px;width:1px;height:17px;background:var(--line)}
+.editor .ed-tools .ed-tpl{margin-right:auto;position:relative}
+.editor .ed-tpl select,.editor .ed-copy select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.editor .ed-tpl:focus-within,.editor .ed-copy:focus-within{outline:2px solid var(--blue);outline-offset:2px}
+.ed-tpl label{display:flex;align-items:center;gap:6px;padding:8px;color:var(--ink);font-size:13px}
+.ed-attachment{position:relative;margin:10px 0 0}
+.ed-attachment img,.ed-post img.ed-photo{display:block;max-height:240px;width:100%;object-fit:cover;border-radius:10px}
+.ed-attachment .iconbtn{position:absolute;top:8px;right:8px;background:rgba(10,20,40,.68);color:white;border-radius:50%;width:32px;height:32px}
+.ed-links,.ed-verify{font-size:13px;margin:0 25px 18px;color:var(--muted);line-height:1.65;overflow-wrap:anywhere}
+.ed-links summary{cursor:pointer}
+.ed-links div{padding:4px 0}
+.ed-links a{color:var(--blue);text-decoration:underline}
+.ed-verify{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.ed-verify label{display:flex;align-items:center;gap:5px}
+.ed-verify input[type=checkbox]{width:16px;height:16px;accent-color:var(--blue)}
+.ed-verify input[type=date]{height:32px;width:146px;font:inherit;color:var(--ink);background:white;border:1px solid var(--line);padding:4px 8px;border-radius:7px}
+.editor .ed-foot{border-top:1px solid var(--line);padding:15px 23px;gap:8px;flex-wrap:wrap}
+.editor .ed-action{display:flex;align-items:center;gap:8px;margin-left:auto}
+.editor .ed-tabs{display:flex;border-bottom:1px solid var(--line);padding:0 20px;gap:17px}
+.editor .ed-tabs button{padding:19px 2px 16px;border-radius:0;border-bottom:2px solid transparent;flex:1;font-size:14px}
+.editor .ed-tabs .on{border-bottom-color:var(--blue);color:var(--blue);font-weight:600}
+.ed-preview{padding:22px}
+.ed-user{display:flex;gap:10px;align-items:center;line-height:1.45}
+.ed-user>svg{margin-left:auto}
+.ed-user>:first-child{height:36px;width:36px;flex:none;object-fit:cover;border-radius:100%}
+.ed-user b{font-size:14px}
+.ed-post{padding-top:15px;font-size:15px;line-height:1.7;white-space:pre-wrap;color:var(--ink);overflow-wrap:anywhere;max-height:59vh;overflow:auto}
+.ed-post .ed-photo{margin-top:14px}
+.ed-copyrow{display:flex;gap:0;align-items:stretch;margin-top:19px}
+.ed-copyrow>.btn{flex:1;min-width:0;border-radius:8px 0 0 8px}
+.ed-copy{position:relative;display:flex;align-items:center;justify-content:center;gap:5px;border:1px solid var(--line);border-left:0;border-radius:0 8px 8px 0;padding:0 11px;font-size:12px;color:var(--muted)}
+.ed-skill{padding:19px 20px;font-size:13px}
+.ed-skill h4{font-size:15px;line-height:1.5;margin:0 0 6px}
+.ed-result{display:flex;line-height:1.6;gap:9px;padding:12px 0;border-bottom:1px solid var(--line);align-items:start}
+.ed-result:last-child{border-bottom:0;padding-bottom:0}
+.ed-result>svg{flex:none;color:#15976a;margin-top:2px}
+.ed-result .ed-caution{color:#ab6500;flex:none;align-self:start;padding:0 6px;background:#fff5d9;border-radius:50%;font-weight:700}
+.ed-result>div{min-width:0;overflow-wrap:anywhere}
+.ed-result small{display:block;color:var(--muted);font-size:12px;line-height:1.6;margin-top:3px}
+.ed-sample{padding:12px;background:var(--soft);margin:10px 0;border-radius:8px;line-height:1.55;overflow-wrap:anywhere}
+.ed-sample del{display:block;color:var(--muted);margin-bottom:7px;font-size:12px}
+.ed-sample ins{text-decoration:none;color:var(--blue)}
+.ed-sample .row{margin-top:12px}
+.editor .ed-mobile{display:none}
+@media(max-width:1040px){
+.editor{grid-template-columns:minmax(0,1.25fr) minmax(285px,1fr);gap:14px}
+.ed-pad,.ed-preview,.editor .ed-top,.editor .ed-foot{padding-inline:17px}
+.editor .ed-action .btn{padding-inline:11px}
+.editor .ed-tools{padding-inline:9px}
+}
+@media(max-width:850px){
+.editor{display:block}
+.editor .ed-mobile{display:flex;margin-bottom:14px}
+.editor .ed-mobile button{flex:1;padding:8px 4px}
+.editor .ed-tabs,.editor[data-view=write] .ed-inspect,.editor:not([data-view=write]) .ed-paper{display:none}
+.ed-pad.ed-body{min-height:215px}
+.editor textarea.ed-write{min-height:180px}
+.editor input.ed-title{font-size:20px}
+.ed-tools .iconbtn{width:32px;height:38px}
+.editor .ed-foot{padding:13px}
+.editor .ed-action{flex:1;justify-content:flex-end}
+.editor .ed-action .btn{min-height:40px}
+.editor .ed-quiet{font-size:11px}
+.ed-links,.ed-verify{margin-inline:16px}
+}
+@media(max-width:520px){
+.ed-tools .ed-div{display:none}
+.ed-tools .iconbtn{width:31px}
+.ed-tpl label{padding:8px 4px;gap:4px}
+.ed-mobile svg{display:none}
+.editor .ed-tools{gap:1px;justify-content:space-between}
+.editor .ed-top{padding-inline:13px}
+.ed-pad{padding-inline:15px}
+.ed-foot .ed-action{justify-content:flex-end}
+.ed-foot .ed-action .btn{padding:0 10px;font-size:13px}
+.editor .ed-switch button{padding-inline:10px}
+}
+
+@media(max-width:760px){.editor textarea.ed-write{max-height:clamp(180px,calc(100dvh - 560px),330px)}}
+
+
+.cl-wrap{min-width:0}
+.cl-top,.cl-tabs,.cl-summary,.cl-tools,.cl-footer,.cl-imgbtn,.cl-inline,.cl-origin,.cl-token,.cl-filters,.cl-meta{display:flex;align-items:center;gap:8px}
+.cl-top,.cl-summary{justify-content:space-between;flex-wrap:wrap}
+.cl-tabs{gap:5px;background:#e9edf4;border-radius:11px;padding:4px}
+.cl-tabs button{padding:0 16px;min-height:32px;border-radius:8px;color:#596579;font-size:13px;font-weight:500}
+.cl-tabs .cl-on{color:var(--ink);background:#fff;box-shadow:0 1px 3px #162f5a1f}
+.cl-filters{margin-top:16px;flex-wrap:wrap}
+.cl-filters input{flex:1;min-width:170px}
+.cl-filters select{max-width:160px}
+.cl-summary{font-size:13px;color:var(--muted);margin:17px 0 12px}
+.cl-summary.cl-picked{color:var(--blue);font-weight:600}
+.cl-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.cl-item{position:relative;min-width:0;display:flex;gap:15px;padding:21px 22px 21px 56px;align-items:center}
+.cl-feed+.cl-feed{border-top:1px solid var(--line)}
+.cl-note{flex-direction:column;align-items:stretch;padding:20px}
+.cl-note .cl-tools{margin-top:auto;justify-content:flex-end;gap:8px}
+.cl-note .cl-meta{padding-right:24px}
+.cl-list{overflow:hidden}
+.cl-item.cl-selected{background:#f3f7ff}
+.cl-note.cl-selected{box-shadow:inset 0 0 0 1px #8eaaff}
+.cl-check{position:absolute;top:13px;left:9px;width:40px;height:40px;display:grid;place-items:center;color:#b2bdcc}
+.cl-note .cl-check{left:auto;right:9px;top:12px}
+.cl-selected .cl-check,.cl-blue{color:var(--blue)}
+.cl-tilebody{min-width:0;flex:1}
+.cl-meta{font-size:12px;color:var(--muted);gap:6px 10px;flex-wrap:wrap}
+.cl-token{padding:2px 7px;border-radius:5px;gap:4px;background:var(--light);font-weight:500}
+.cl-green{background:#e6f6ef;color:#11765d}.cl-violet{background:#f3edff;color:#7547be}.cl-orange{background:#fff1df;color:#a15609}
+.cl-warn{color:#ab5b08}.cl-origin{display:inline-flex;gap:4px}
+.cl-origin svg{opacity:.75}.cl-stamp{color:#788397}
+.cl-open{text-align:left;display:block;width:100%;margin-top:10px;overflow-wrap:anywhere}
+.cl-open strong,.cl-open span{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.cl-open strong{font-size:16px;line-height:1.55}
+.cl-open span{margin-top:5px;color:#636d7f;line-height:1.7;font-size:13px}
+.cl-feed .cl-open span{-webkit-line-clamp:1}
+.cl-empty{padding:42px 12px;color:var(--muted);display:flex;align-items:center;justify-content:center;gap:12px;grid-column:1/-1}
+.cl-form{display:flex;flex-direction:column;gap:12px}
+.cl-form label:not(.cl-inline,.cl-imgbtn){display:flex;flex-direction:column;font-size:13px;gap:6px}
+.cl-form input:not([type="checkbox"]),.cl-form textarea{display:block;width:100%;min-width:0;font-size:14px;font-weight:400}
+.cl-form .cl-inline{font-size:14px;cursor:pointer}
+.cl-form input[type="checkbox"]{accent-color:var(--blue);height:16px;width:16px;margin:0}
+.cl-imgbtn{color:var(--blue);cursor:pointer;font-weight:500;min-height:30px;width:fit-content}
+.cl-imgbtn input[hidden],#cl-thumb:empty,.cl-err:empty{display:none}
+.cl-preview{max-height:90px;max-width:100%;border-radius:8px;object-fit:cover;margin-top:9px}
+.cl-err{color:#b93236;font-size:13px}
+.cl-footer{justify-content:flex-end;margin-top:3px}
+#cl-limit:not([hidden]){display:grid;gap:12px;background:var(--soft);padding:12px;border-radius:12px}
+.cl-form p{white-space:pre-wrap;overflow-wrap:anywhere}
+.cl-form h3,.cl-form p{margin:0}
+.cl-research{background:var(--soft);padding:12px 16px;border-radius:10px;font-size:13px;overflow-wrap:anywhere}
+.cl-research>div+div{padding-top:10px;margin-top:10px;border-top:1px solid var(--line)}
+.cl-research p,.cl-recap p{font-size:13px;margin:4px 0 9px;color:#606b7d}
+.cl-research a{color:var(--blue);font-size:12px}
+@media(hover:hover){.cl-open:hover strong,.cl-origin:hover,.cl-check:hover{color:var(--blue)}}
+@media(max-width:920px){.cl-item{padding-right:15px}.cl-feed{flex-direction:column;align-items:stretch;gap:10px}.cl-feed .cl-tools{justify-content:flex-end}.cl-feed .cl-open span{-webkit-line-clamp:2}.cl-tabs button{padding-inline:10px}}
+@media(max-width:680px){.cl-grid{grid-template-columns:minmax(0,1fr);gap:12px}.cl-tabs{width:100%;gap:2px}.cl-tabs button{flex:1;padding-inline:6px;min-height:35px}.cl-top>.row{width:100%;justify-content:flex-end;margin-top:6px}.cl-meta{gap:5px 8px}.cl-feed{padding:16px}.cl-feed .cl-check{left:auto;right:5px;top:8px}.cl-feed .cl-meta{padding-right:25px}.cl-open strong{font-size:15px}.cl-note{padding:16px}.cl-summary{margin-top:10px;gap:4px}.cl-summary .row{gap:4px}.cl-wrap .btn.small{padding:0 10px;min-height:37px}.cl-summary .btn.ghost{padding:0 5px}.cl-filters input{flex:1 0 100%}.cl-filters select{max-width:47%;flex:1 0 43%}.cl-form input:not([type="checkbox"]),.cl-form textarea{font-size:16px}}
+</style></head>
+<body><nav id="sidebar" aria-label="主导航"></nav><div class="phonebar" id="phonebar"></div><main><div class="inside" id="view"></div></main><nav class="bottom" id="bottom" aria-label="移动导航"></nav><div id="modal"></div><div id="preview"></div><div id="alert" role="status"></div>
+<script>
+/* ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+ */
+const edTemplates = {
+  福利:'适合谁\n\n可以领到什么\n\n领取条件和截止日期\n\n官方入口',
+  开源项目:'这个项目能解决什么问题？\n\n跑起来的第一步\n\n注意事项\n\n项目地址',
+  教程:'最终效果\n\n1. 准备材料\n2. 操作步骤\n3. 验证结果\n\n容易出错的地方',
+  提示词:'适用场景\n\n可直接复制的提示词\n\n输入示例与结果',
+  测评:'我的测试场景\n\n实际结果\n\n优点和局限\n\n适合哪些人？',
+  个人观点:'我的判断\n\n依据和案例\n\n一个可能的反例',
+  踩坑:'遇到了什么问题？\n\n触发条件\n\n我怎么解决的\n\n如何验证',
+  多帖整合:'已有共识\n\n不同说法\n\n我的补充\n\n还需核实\n\n参考来源',
+  开发日志:'今天做了什么\n\n最意外的发现\n\n接下来试什么'
+};
+let edCurrent,edPanel='preview',edView='write',edMarkdown=false,edUndo=[],edIgnored=false,edTimer;
+function edPlain(body){
+  return body.replace(/^#{1,6}\s+/gm,'').replace(/\*\*([^*\n]+)\*\*/g,'$1').replace(/`([^`]+)`/g,'$1').replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g,'$1 $2');
+}
+function edBenefit(p){return !!p.expires||p.category==='福利'}
+function edExpired(p){return !!p.expires && new Date(p.expires+'T23:59:59').getTime()<Date.now()}
+function edTool(key,name,hint){return '<button class="iconbtn" type="button" data-act="ed-'+key+'" title="'+hint+'" aria-label="'+hint+'">'+icon(name,17)+'</button>'}
+function edTab(tab,label,ic,mode){return '<button type="button" class="'+(tab===mode?'on':'')+'" aria-pressed="'+(tab===mode)+'" data-act="ed-view" data-tab="'+tab+'">'+icon(ic,16)+label+'</button>'}
+function edSwitch(mode){return edTab('preview','预览','smartphone',mode)+edTab('skills','Skill 检查','sparkles',mode)}
+function edAttachment(p){return p.img?'<div class="ed-attachment"><img src="'+esc(p.img)+'" alt="稿件配图">'+edTool('remove','x','移除图片')+'</div>':''}
+function renderEditor(){
+  const p=editing;
+  if(edCurrent!==p){edCurrent=p;edPanel='preview';edView='write';edUndo=[];edIgnored=false;edMarkdown=false}
+  const refs=Array.isArray(p.refs)?p.refs:[];
+  const hasPlan=p.state==='plan';
+  const type=p.kind==='long'?'long':'short';
+  return `<div class="editor" data-view="${edView}">
+    <div class="ed-mobile ed-switch">${edTab('write','撰写','file-text',edView)}${edSwitch(edView)}</div>
+    <section class="ed-paper panel">
+      <div class="ed-top between">
+        <div class="ed-switch">${['short','long'].map((k,i)=>'<button class="'+(type===k?'on':'')+'" data-act="ed-kind" data-kind="'+k+'">'+['短帖','长文'][i]+'</button>').join('')}</div>
+        <div class="ed-saving">${icon('cloud-check',16)}<span>已保存到本机</span></div>
+      </div>
+      <div class="ed-pad"><input class="ed-title" placeholder="给这篇稿件起个标题" aria-label="稿件标题" value="${esc(p.title||'')}"></div>
+      <div class="ed-tools">
+        <div class="ed-tpl"><label>${icon('layout-template',16)} 模板 ${icon('chevron-down',13)}<select aria-label="插入模板" class="ed-template"><option value="">插入模板</option>${Object.keys(edTemplates).map(k=>'<option>'+k+'</option>').join('')}</select></label></div>
+        ${edTool('heading','heading-2','二级标题')}${edTool('bold','bold','加粗')}${edTool('list','list','列表')}${edTool('image','image','插入图片')}
+        <input type="file" class="ed-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden style="display:none">
+        <i class="ed-div"></i>${edTool('extract','text-select','选中片段转为短帖')}${edTool('undo','undo-2','撤销上一步')}
+      </div>
+      <div class="ed-pad ed-body">
+        <textarea class="ed-write" aria-label="稿件正文" spellcheck="false" placeholder="写下一个发现，或者从上方选择模板…" style="height:${p.img?225:330}px">${esc(p.text||'')}</textarea>
+        ${edAttachment(p)}
+      </div>
+      ${refs.length?'<details class="ed-links"><summary>参考素材 · '+refs.length+'</summary>'+refs.map(r=>'<div>'+(/^https?:\/\//.test(r)?'<a href="'+esc(r)+'" target="_blank" rel="noreferrer">'+esc(r)+'</a>':esc(r))+'</div>').join('')+'</details>':''}
+      ${edBenefit(p)?'<div class="ed-verify"><label>到期日 <input aria-label="到期日期" type="date" class="ed-expiry" value="'+esc(p.expires||'')+'"></label><label><input type="checkbox" class="ed-verified" '+(p.verified?'checked':'')+'>已核实条件</label></div>':''}
+      <div class="ed-foot between"><span class="ed-quiet ed-count">${(p.text||'').length} 字</span><div class="ed-action">
+        ${hasPlan?'<button class="btn" data-act="ed-today">返回计划</button>':'<button class="btn" data-act="ed-ready">'+(p.state==='ready'?'退回草稿':'标为就绪')+'</button>'}
+        <button class="btn primary" data-act="ed-plan">${icon('calendar-plus',16)}${hasPlan?'调整排期':'安排发布'}</button>
+      </div></div>
+    </section>
+    <aside class="panel ed-inspect"><div class="ed-tabs">${edSwitch(edPanel)}</div><div class="ed-right">${edRight()}</div></aside>
+  </div>`;
+}
+function edFull(p){
+  const body=p.text||'';
+  return p.kind==='long'&&p.title?'# '+p.title+'\n\n'+body:body;
+}
+function edRight(){
+  const p=editing;
+  if(edPanel==='skills')return edSkills(p);
+  const text=edPlain(edFull(p));
+  return `<div class="ed-preview"><div class="ed-user">${avatar()}<div><b>小川</b><div class="ed-quiet">@chuan_ai</div></div></div>
+    <div class="ed-post">${text?esc(text):'<span class="ed-quiet">输入正文后，预览会同步更新</span>'}${p.img?'<img class="ed-photo" src="'+esc(p.img)+'" alt="发布效果预览">':''}</div>
+    <div class="ed-copyrow"><button class="btn" data-act="ed-copy">${icon('copy',16)}复制正文</button><label class="ed-copy">${edMarkdown?'Markdown':'纯文本'}${icon('chevron-down',13)}<select aria-label="复制格式" class="ed-format"><option value="plain">纯文本</option><option value="markdown" ${edMarkdown?'selected':''}>Markdown</option></select></label></div>
+  </div>`;
+}
+function edSuggestion(p){
+  const s=(p.text||'').trim();
+  if(!s||edIgnored)return null;
+  const a=s.split('\n')[0];
+  let b=a.replace(/^(大家好[，,。！! ]*|今天[，, ]*(想|我想)?(和|跟|给)?大家(分享|聊聊|介绍)(一下|一个)?[，,。！! ]*)/,'').replace(/众所周知[，, ]*|毋庸置疑[，, ]*/g,'');
+  if(b && b!==a)return [a,b,'删掉寒暄，直接进入主题'];
+  if(p.title && !s.includes(p.title.trim()) && p.title.length<45)return [a,p.title+'\n\n'+a,'把题目放在开头，补充背景'];
+  if(a.length>38 && /[。！？]/.test(a.slice(1,-1)))return [a,a.replace(/([。！？])(?=.)/,'$1\n\n'),'把第一句单独成段'];
+  return [a,'遇到过同样的问题吗？\n\n'+a,'试试用提问开头'];
+}
+function edSkills(p){
+  const t=(p.text||'').trim(),suggestion=edSuggestion(p);
+  const same=db.posts.find(q=>q!==p&&q.id!==p.id&&t.length>11&&q.text&&q.text.includes(t.slice(0,22)));
+  const hasLink=/https?:\/\//.test(t)||(p.refs||[]).length;
+  const checks=[
+    [t.length>0,'正文完整性','写下第一句再检查。'],
+    [!same,'近期重复','与《'+(same?.title||'未命名稿件')+'》开头相似，可增加新发现。'],
+    [!/(来源|开源|领取|更新|优惠|据说|福利|发布了)/.test(t)||hasLink,'素材出处','补充原始链接或参考资料。'],
+    [!/(待补|待核实|待填|待验证)/.test(t)&&(!edBenefit(p)||p.verified&&!edExpired(p)),'事实与时效',edExpired(p)?'已过期，无法排期。':'仍有内容需要核实。'],
+    [!!p.img||!/(见图|如图|配图|下图)/.test(t),'图片引用','正文提到配图，记得附上。'],
+    [!t||/(示例|步骤|建议|试试|先|操作|[1一][.、]|第[一1]|\n- |https?:)/.test(t),'可操作性','补一条读者可以直接照做的步骤。']
+  ];
+  return '<div class="ed-skill"><h4>发布前检查</h4><span class="ed-quiet">本地规则预演 · 事实需自行核实</span>'+
+    (suggestion?'<div class="ed-sample"><strong>'+suggestion[2]+'</strong><del>'+esc(suggestion[0])+'</del><ins>'+esc(suggestion[1])+'</ins><div class="row"><button class="btn primary small" data-act="ed-apply">采纳</button><button class="btn small" data-act="ed-ignore">忽略</button></div></div>':'')+
+    checks.map(([ok,name,hint])=>'<div class="ed-result">'+(ok?icon('check',17):'<span class="ed-caution">!</span>')+'<div>'+name+(ok?'':'<small>'+esc(hint)+'</small>')+'</div></div>').join('')+
+    (edUndo.length?'<button class="btn small ghost" data-act="ed-undo">'+icon('undo-2',15)+'撤销修改</button>':'')+'</div>'
+}
+function edRecord(){
+ edUndo.push({text:editing.text||'',title:editing.title||'',img:editing.img||'',category:editing.category});
+ if(edUndo.length>30)edUndo.shift();
+}
+function edSave(){
+ save();
+ const status=document.querySelector('.ed-saving span');
+ if(status){
+    status.textContent='正在保存';
+    clearTimeout(edTimer);
+    edTimer=setTimeout(()=>{status.textContent='已保存到本机'},350);
+ }
+}
+function edRefresh(){
+ const wrapper=document.querySelector('.editor');
+ if(wrapper)wrapper.outerHTML=renderEditor();
+}
+function edPutFile(file){
+ if(!file || !/^image\/(png|jpeg|webp|gif)$/.test(file.type)) return toast('请选择 PNG、JPG、WebP 或 GIF 图片');
+ if(file.size>2000000)return toast('原型支持 2 MB 以内的图片');
+ const reader=new FileReader(), target=editing;
+ reader.onload=()=>{if(target!==editing)return;edRecord();target.img=reader.result;edRefresh();edSave()};
+ reader.onerror=()=>toast('未能读取图片，请重新选择');
+ reader.readAsDataURL(file)
+}
+document.addEventListener('paste',e=>{
+  if(e.target.matches('.ed-write') && e.clipboardData.files.length){e.preventDefault();edPutFile(e.clipboardData.files[0])}
+});
+document.addEventListener('input',e=>{
+  const a=e.target;
+  if(!a.matches('.ed-title,.ed-write'))return;
+  if(!e.isComposing)edRecord();
+  editing[a.matches('.ed-title')?'title':'text']=a.value;
+  edIgnored=false;
+  edSave();
+  document.querySelector('.ed-count').textContent=(editing.text||'').length+' 字';
+  document.querySelector('.ed-right').innerHTML=edRight();
+});
+document.addEventListener('change',e=>{
+  const a=e.target;
+  if(a.matches('.ed-template')&&a.value){
+    edRecord();
+    editing.text=[editing.text,edTemplates[a.value]].filter(Boolean).join('\n\n');
+    if(a.value==='福利')editing.category='福利';
+    edIgnored=false;
+    edRefresh();edSave();
+    const field=document.querySelector('.ed-write');
+    field.scrollTop=field.scrollHeight;
+    toast('模板已追加，可撤销')
+  }else if(a.matches('.ed-file'))edPutFile(a.files[0]);
+  else if(a.matches('.ed-format')){edMarkdown=a.value==='markdown';edRefresh()}
+  else if(a.matches('.ed-expiry,.ed-verified')){
+    if(a.matches('.ed-expiry')){editing.expires=a.value;editing.verified=false}
+    else editing.verified=a.checked;
+    if(editing.state==='ready'&&(!editing.verified||edExpired(editing)))editing.state='draft';
+    edRefresh();edSave();
+  }
+});
+function editorAction(action,el){
+ const p=editing;
+ const box=document.querySelector('.ed-write');
+ const a=box.selectionStart,b=box.selectionEnd,s=box.value.substring(a,b);
+ const suggest=edSuggestion(p);
+ if(action==='ed-view'){
+    edView=el.dataset.tab;if(edView!=='write')edPanel=edView;
+ }else if(action==='ed-kind'){p.kind=el.dataset.kind;edSave()}
+ else if(action==='ed-today')return go('today');
+ else if(action==='ed-copy'){
+    const body=edFull(p);
+    return body.trim()?copy(edMarkdown?body:edPlain(body)):toast('请先输入正文');
+ }else if(action==='ed-undo'){
+    if(!edUndo.length)return toast('暂无可撤销操作');
+    Object.assign(p,edUndo.pop());edIgnored=false;edSave();
+ }else if(action==='ed-remove'){edRecord();p.img='';edSave()}
+ else if(action==='ed-image')return document.querySelector('.ed-file').click();
+ else if(['ed-bold','ed-list','ed-heading'].includes(action)){
+    const range= action==='ed-bold'?('**'+(s||'重点文字')+'**'):action==='ed-heading'?'## '+(s||'小标题'):(s||'列表项').split('\n').map(k=>'- '+k).join('\n');
+    box.setRangeText(range,a,b,'select');box.focus();
+    box.dispatchEvent(new Event('input',{bubbles:true}));return;
+ }else if(action==='ed-extract'){
+    if(!s.trim())return toast('先选中正文里的一段文字，再点这里转成短帖');
+    return newDraft({title:s.trim().slice(0,24),text:edPlain(s),category:p.category,refs:p.refs||[]})
+ }else if(action==='ed-apply'&&suggest){
+    edRecord();p.text=p.text.replace(suggest[0],()=>suggest[1]);edIgnored=true;edSave();toast('已采纳，可撤销')
+ }else if(action==='ed-ignore')edIgnored=true;
+ else if(action==='ed-plan'||action==='ed-ready'){
+    if(action==='ed-ready'&&p.state==='ready'){p.state='draft';save();render();return toast('已退回草稿')}
+    if(!(p.text||'').trim())return toast('请先写下正文');
+    if(edExpired(p))return toast('这条福利已过期，不能排期');
+    if(edBenefit(p)&&!p.verified)return toast('请先核实福利的领取条件');
+    if(!p.title?.trim())p.title=p.text.trim().split('\n')[0].slice(0,30);
+    if(p.state!=='plan')p.state='ready';
+    save();render();
+    if(action==='ed-plan')return planDraft(p.id);
+    return toast('已加入待发布库存')
+ }
+ edRefresh();
+}
+
+function initialIdeas(){
+  return [
+    {id:'thought1',title:'把一次实测写成三条有用的短帖',text:'早上给结果，中午发可复制的步骤，下班时再写一个容易踩的坑。试一周，记下每条花了多久。',source:'随手记',stamp:'今天 09:18',category:'想法'},
+    {id:'thought2',title:'读者问，长文一定要从空白页开始吗？',text:'能否把同一周的短帖、截图和评论放到一起，再挑出值得深挖的问题？',source:'评论区',stamp:'今天 08:42',category:'想法'},
+    {id:'thought3',title:'先做实验，再把过程整理成长文',text:'边做边记录结果和失败条件。最后把同题短帖找回来，补上缺失的实操步骤。',source:'X · @leaf_sanren',stamp:'昨天 21:30',url:'https://x.com/leaf_sanren/status/2128798045592805768',category:'教程'},
+    {id:'thought4',title:'写给第一次看见我的人',text:'每条短帖都要能独立阅读。删掉“接上次”，直接交代这次解决的问题。',source:'X · @_sgarbini',stamp:'昨天 19:10',url:'https://x.com/_sgarbini/status/2135661813052395989',category:'教程'},
+    {id:'thought5',title:'用一条指令限制 AI 的修改范围',text:'实测清单：指定目标文件、声明不改什么、修改后自查 diff。想用同一个 Bug 跑两次，比较差异。',source:'随手记',stamp:'前天 22:05',category:'想法'},
+    {id:'thought6',title:'免费额度够不够支撑一个周末项目？',text:'先核对地区、绑卡、到期与续费，再按实际调用次数估算。',source:'开发者资源',stamp:'前天 12:36',category:'福利',url:'https://education.github.com/pack'}
+  ];
+}
+const clFeed = [
+  ['开源','GitHub','把网页转成干净的 Markdown，交给 AI 读','microsoft / markitdown','拿同一份带表格的文档，比较直接粘贴和先转换再提问的差别。','https://github.com/microsoft/markitdown','18 分钟前'],
+  ['教程','X','先发短帖，再把一周的实测拼成长文','@leaf_sanren','选三条自己的实测帖，补齐评论区没回答的问题，试着还原一篇完整教程。','https://x.com/leaf_sanren/status/2128798045592805768','46 分钟前'],
+  ['福利','官方','GitHub 学生开发包里，哪些权益适合做 AI 原型？','GitHub Education','先确认学生身份与地区限制，再对比域名、部署和开发工具的可用期。','https://education.github.com/pack','2 小时前'],
+  ['开源','GitHub','用本地模型整理私人的灵感笔记','ollama / ollama','从十条日常笔记开始，比较本地模型和手动分组的结果。','https://github.com/ollama/ollama','4 小时前'],
+  ['教程','X','同一个选题，怎样让陌生读者也能看懂？','@_sgarbini','把最近一篇开发日志改写成「遇到的问题、解决办法、实际结果」，再比较阅读反馈。','https://x.com/_sgarbini/status/2135661813052395989','昨天'],
+  ['教程','RSS','把零散的更新日志整理成一份中文速读','GitHub Changelog','只选一项改变工作方式的更新，给出适用场景和一条注意事项。','https://github.blog/changelog/feed/','昨天'],
+  ['福利','官方','部署 AI 小工具前，先看清免费计划的使用边界','Cloudflare Workers','核对请求量、执行时长和超出额度后的处理，再估一笔真实成本。','https://developers.cloudflare.com/workers/platform/pricing/','前天']
+].map(([category,source,title,author,text,url,stamp],i)=>({id:'feed'+i,category,source,title,author,text,url,stamp}));
+let clPick = {discover:[],ideas:[]},clView={discover:{kind:'全部'},ideas:{kind:'全部'}},clTmpImg='',clItems=[],clHidden=false,clEditing=null;
+function clUrl(s){
+  try{const u=new URL(s); if(!['https:','http:'].includes(u.protocol))return '';for(const k of [...u.searchParams.keys()])if(/^utm_|^(s|t|ref_src|ref_url)$/.test(k))u.searchParams.delete(k);u.hash='';return u.href.replace(/\/$/,'')}catch{return ''}
+}
+function clFind(x){return db.ideas.find(y=>y.id===x.id || (clUrl(x.url)&&clUrl(y.url)===clUrl(x.url)))}
+function clSet(x){return x.category==='福利'}
+function clExpired(x){return x.expiry&&new Date(x.expiry+'T23:59:59').getTime()<Date.now()}
+function clWarning(x){return !clSet(x)?'':clExpired(x)?'已过期':x.checked?'已核实 · '+(x.expiry||'到期待复核'):'待核实'}
+function clTopic(x){return x.topic||x.category}
+function clA(x){return clUrl(x.url)?'<a class="cl-origin" target="_blank" rel="noopener noreferrer" href="'+esc(x.url)+'">'+esc(x.author||x.source)+' '+icon('external-link',13)+'</a>':esc(x.source||'随手记')}
+function clTile(x,feed){
+  const selected=clPick[page].includes(x.id), saved=!!clFind(x), col={开源:'blue',福利:'orange',教程:'green',想法:'violet'}[x.category]||'blue';
+  const glyph={开源:'box',福利:'gift',教程:'book-open',想法:'lightbulb'}[x.category]||'link-2';
+  const flag=clWarning(x);
+  return `<article class="cl-item ${feed?'cl-feed':'cl-note panel'} ${selected?'cl-selected':''}">
+    <button data-act="cl-select" data-id="${esc(x.id)}" class="cl-check" aria-pressed="${selected}" aria-label="选择 ${esc(x.title)}">${icon(selected?'square-check':'square',19)}</button>
+    <div class="cl-tilebody">
+      <div class="cl-meta"><span class="cl-token cl-${col}">${icon(glyph,14)}${esc(clTopic(x))}</span><span>${clA(x)}</span><span class="cl-stamp">${esc(x.stamp||'刚刚')}</span>${flag?'<span class="cl-warn">'+esc(flag)+'</span>':''}</div>
+      <button data-act="cl-detail" data-id="${esc(x.id)}" class="cl-open"><strong>${esc(x.title)}</strong><span>${esc(x.text||x.url||'图片灵感')}</span></button>
+      ${x.img?'<img class="cl-preview" alt="灵感配图" src="'+esc(x.img)+'">':''}
+    </div>
+    <div class="cl-tools">${feed?`<button class="iconbtn" data-act="cl-hide" data-id="${esc(x.id)}" aria-label="${clHidden?'恢复':'忽略'}" title="${clHidden?'恢复':'忽略'}">${icon(clHidden?'rotate-ccw':'x',17)}</button>
+      <button class="btn small ${saved?'cl-blue':''}" data-act="cl-keep" data-id="${esc(x.id)}">${icon(saved?'bookmark-check':'bookmark',15)}${saved?'已收集':'收集'}</button>`:`<button class="btn ghost small" data-act="cl-edit" data-id="${esc(x.id)}">${icon('pen-line',15)}${flag?'核实':'编辑'}</button>`}
+      <button class="btn small" data-act="cl-draft" data-id="${esc(x.id)}">${icon('square-pen',15)}起草</button>
+    </div>
+  </article>`
+}
+function renderCollect(){
+  const feed=page==='discover', cfg=clView[page], pick=clPick[page],filters=feed?['全部','开源','教程','福利']:['全部','想法','链接','福利','选题'];
+  const data=feed?clFeed.filter(x=>!!db.clMuted?.includes(x.id)===clHidden):db.ideas;
+  const rows=data.filter(x=>(cfg.kind==='全部'||(cfg.kind==='链接'?!!clUrl(x.url):cfg.kind==='选题'?!!x.topic:cfg.kind===x.category))&&(!cfg.source||x.source===cfg.source)&&(!cfg.day||(cfg.day==='今天'?!/昨天|前天/.test(x.stamp):x.stamp.includes(cfg.day)))&&(!cfg.q||[x.title,x.text,x.topic,x.author,x.source,x.url].join(' ').toLowerCase().includes(cfg.q.toLowerCase())));
+  const opts=(vals,val)=>vals.map(v=>'<option '+(val===v?'selected':'')+'>'+esc(v)+'</option>').join('');
+  const sources=[...new Set(data.map(x=>x.source).filter(Boolean))];
+  return `<section class="cl-wrap"><div class="cl-top"><div class="cl-tabs">${filters.map(v=>'<button class="'+(v===cfg.kind?'cl-on':'')+'" data-act="cl-kind" data-kind="'+v+'">'+v+'</button>').join('')}</div>
+   <div class="row"><button class="btn small ${cfg.open?'cl-blue':''}" data-act="cl-filter">${icon('sliders-horizontal',15)}筛选${cfg.q||cfg.source||cfg.day?' ·':''}</button>
+   <button class="btn small" data-act="cl-add">${icon(feed?'link-2':'plus',16)}${feed?'导入链接':'记灵感'}</button></div></div>
+   ${cfg.open?`<div class="cl-filters"><input id="cl-query" aria-label="搜索内容" placeholder="搜索标题、作者或关键词" value="${esc(cfg.q||'')}"><select id="cl-source" aria-label="来源"><option value="">全部来源</option>${opts(sources,cfg.source)}</select><select id="cl-day" aria-label="日期"><option value="">全部日期</option>${opts(['今天','昨天','前天'],cfg.day)}</select><button class="btn small" data-act="cl-reset">重置</button><button class="btn small primary" data-act="cl-apply">应用</button></div>`:''}
+   <div class="cl-summary ${pick.length?'cl-picked':''}"><span>${pick.length?'已选择 '+pick.length+' 条':(feed?(clHidden?'已忽略':'精选素材'):'灵感收件箱')+' · '+rows.length+' 条'}</span>
+   <div class="row">${pick.length?'<button class="btn small ghost" data-act="cl-clear">取消</button>':feed?'<button class="btn small ghost" data-act="cl-muted">'+(clHidden?'返回精选':'已忽略')+'</button>':''}
+   <button data-act="cl-merge" class="btn small ${pick.length>1?'primary':''}">${icon('layers',16)}合并研究</button></div></div>
+   <div class="${feed?'cl-list panel':'cl-grid'}">${rows.map(x=>clTile(x,feed)).join('')||'<div class="cl-empty">没有匹配的素材<button class="btn small" data-act="cl-reset">查看全部</button></div>'}</div>
+   </section>`;
+}
+function quickCapture(x){
+  if(!x?.id)x=null;
+  clEditing=x;clTmpImg=x?.img||'';
+  modal(x?'编辑灵感':'快速记录',`<div class="cl-form">
+   <textarea id="cl-txt" rows="4" placeholder="写下一句话，或每行粘贴一个链接…" aria-label="想法和链接">${esc(x?[x.title,x.text,x.url].filter(Boolean).join('\n'):'')}</textarea>
+   <label class="cl-imgbtn">${icon('image-plus',17)}添加图片<input id="cl-file" hidden type="file" accept="image/png,image/jpeg,image/webp"></label>
+   <div id="cl-thumb"></div>
+   <label>归入选题（可选）<input id="cl-topic" placeholder="例如 AI 编程实测" value="${esc(x?.topic||'')}"></label>
+   <label class="cl-inline"><input id="cl-promo" type="checkbox" ${x&&clSet(x)?'checked':''}> 这是一条福利资源</label>
+   <div id="cl-limit" ${x&&clSet(x)?'':'hidden'}>
+    <label>官方来源<input type="url" id="cl-official" placeholder="https://" value="${esc(x?.official||x?.url||'')}"></label>
+    <label>适用范围与费用<input id="cl-terms" placeholder="地区、账号要求、领取限制及续费条件" value="${esc(x?.terms||'')}"></label>
+    <label>到期日期（可留空）<input id="cl-expiry" type="date" value="${esc(x?.expiry||'')}"></label>
+    <label class="cl-inline"><input id="cl-checked" type="checkbox" ${x?.checked?'checked':''}> 已核对官方条款</label>
+   </div>
+   <div class="cl-err" id="cl-error" role="alert"></div><div class="cl-footer"><button class="btn" data-act="cl-cancel">取消</button><button class="btn primary" data-act="cl-save">${x?'保存修改':'存入灵感'}</button></div></div>`);
+  clShowThumb();document.querySelector('#cl-txt')?.focus();
+}
+function clShowThumb(){
+  const box=document.getElementById('cl-thumb');if(box)box.innerHTML=clTmpImg?'<img class="cl-preview" alt="新配图" src="'+esc(clTmpImg)+'"><button class="btn small ghost" data-act="cl-remove">移除</button>':''
+}
+function clAttach(file){
+  if(!file)return;
+  if(!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size>1200000){toast('请选取 1.2 MB 以内的 PNG、JPG 或 WebP 图片');return}
+  const reader=new FileReader(),target=document.querySelector('#cl-thumb');reader.onload=()=>{if(!target.isConnected)return;clTmpImg=reader.result;clShowThumb()};reader.readAsDataURL(file)
+}
+document.addEventListener('change',e=>{
+  if(e.target.id==='cl-promo')document.getElementById('cl-limit').hidden=!e.target.checked;
+  if(e.target.id==='cl-file')clAttach(e.target.files[0])
+});
+document.addEventListener('paste',e=>{if(e.target.id==='cl-txt'&&e.clipboardData.files.length)clAttach(e.clipboardData.files[0])});
+document.addEventListener('keydown',e=>{if(e.target.id==='cl-query'&&e.key==='Enter')collectAction('cl-apply',e.target)});
+function clSaveIdea(){
+  const field=k=>document.getElementById('cl-'+k),val=k=>field(k).value.trim();
+  const input=val('txt'),x=clEditing,msg=t=>field('error').textContent=t;
+  if(!input&&!clTmpImg)return msg('请先填写想法、链接或图片。');
+  const links=input.match(/https?:\/\/[^\s，。；）]+/gi)||[],notes=input.replace(/https?:\/\/[^\s，。；）]+/gi,'').trim().split('\n');
+  const promo=field('promo').checked, checked=promo&&field('checked').checked;
+  if(checked&&(!clUrl(val('official'))||!val('terms')))return msg('完成核实前请填写官方链接、适用范围与费用。');
+  const values=links.length?links:[''],dups=[],added=[];
+  for(const url of values){
+    const old=url&&clFind({url});
+    if((old&&old.id!==x?.id)||added.some(y=>clUrl(y.url)===clUrl(url))){dups.push(old?.title||url);continue}
+    const item=added.length===0?x:null;
+    const source=item?.source||(clUrl(url)?new URL(url).hostname:'随手记');
+    added.push({...item,id:item?.id||'n'+Date.now()+'-'+added.length,title:notes[0]||url||'图片灵感',text:notes.slice(1).join('\n'),url,source,stamp:item?.stamp||'今天 '+new Date().toTimeString().slice(0,5),img:clTmpImg,topic:val('topic'),category:promo?'福利':item&&item.category!=='福利'?item.category:url?'链接':'想法',expiry:promo?val('expiry'):'',checked:checked?new Date().toLocaleDateString('zh-CN'):'',official:val('official'),terms:val('terms')});
+  }
+  if(!added.length)return msg('已收录「'+dups[0]+'」，原笔记已保留。');
+  if(x)db.ideas=db.ideas.filter(y=>y.id!==x.id);
+  db.ideas.unshift(...added);save();closeModal();clView.ideas={kind:'全部'};render();toast((x?'修改已保存':'已存入 '+added.length+' 条灵感')+(dups.length?'，已跳过重复链接':''))
+}
+function clStart(items,addition='',title=''){
+  const x=items[0],many=items.length>1;
+  if(items.some(i=>clExpired(i)))return toast('资源已过期，请更新后再起草');
+  const refs=items.map(i=>[i.author||i.source,i.url].filter(Boolean).join(' '));
+  const text=(many?items.map((i,k)=>k+1+'. '+i.title+'\n'+i.text).join('\n\n'):x.text||x.title)+(items.some(i=>clSet(i)&&!i.checked)?'\n\n[待核实] 请确认官方条款和有效期。':'')+(addition?'\n\n'+addition:'')+(items.some(i=>i.url)?'\n\n参考资料\n'+refs.join('\n'):'');
+  const offers=items.filter(clSet);
+  closeModal();clPick[page]=[];newDraft({title:title||x.title,text,img:items.find(i=>i.img)?.img||'',category:offers.length?'福利':many?'多帖整合':x.category,refs,verified:offers.length>0&&offers.every(i=>i.checked),expires:offers.map(i=>i.expiry).filter(Boolean).sort()[0]||''})
+}
+function collectAction(action,el){
+  const feed=page==='discover',cfg=clView[page],x=(feed?clFeed:db.ideas).find(i=>i.id===el.dataset.id),pick=clPick[page];
+  switch(action){
+    case 'cl-add':return quickCapture();
+    case 'cl-save':return clSaveIdea();
+    case 'cl-cancel':return closeModal();
+    case 'cl-remove':clTmpImg='';return clShowThumb();
+    case 'cl-edit':return quickCapture(x);
+    case 'cl-kind':cfg.kind=el.dataset.kind;break;
+    case 'cl-filter':cfg.open=!cfg.open;break;
+    case 'cl-muted':clHidden=!clHidden;clView[page]={kind:'全部'};clPick[page]=[];break;
+    case 'cl-reset':clHidden=false;clView[page]={kind:'全部'};break;
+    case 'cl-apply':for(const k of ['day','source','q'])cfg[k]=document.getElementById('cl-'+(k==='q'?'query':k)).value.trim();cfg.open=false;break;
+    case 'cl-select':if(pick.includes(x.id))pick.splice(pick.indexOf(x.id),1);else pick.push(x.id);break;
+    case 'cl-clear':clPick[page]=[];break;
+    case 'cl-hide':
+      db.clMuted??=[];if(clHidden)db.clMuted=db.clMuted.filter(i=>i!==x.id);else db.clMuted.push(x.id);
+      clPick[page]=pick.filter(i=>i!==x.id);save();toast(clHidden?'已恢复':'已移入忽略列表');break;
+    case 'cl-keep':
+      closeModal();
+      if(clFind(x)){clView.ideas={kind:'全部'};return go('ideas')}
+      db.ideas.unshift({...x});save();toast('已收集到灵感');break;
+    case 'cl-draft':return clStart([x]);
+    case 'cl-detail':return modal('素材详情',`<div class="cl-form"><h3>${esc(x.title)}</h3><div class="cl-meta">${clA(x)} · ${esc(x.stamp||'今天')}</div><p>${esc(x.text)}</p>${x.img?'<img style="max-width:100%" alt="配图" src="'+esc(x.img)+'">':''}
+      ${clSet(x)?'<div class="cl-research">'+esc([clWarning(x),x.checked,x.official,x.terms].filter(Boolean).join(' · '))+'</div>':''}
+      <div class="cl-footer"><button class="btn" data-act="${feed?'cl-keep':'cl-edit'}" data-id="${esc(x.id)}">${feed?clFind(x)?'查看灵感':'收集':'编辑'}</button><button class="btn primary" data-act="cl-draft" data-id="${esc(x.id)}">起草</button></div></div>`);
+    case 'cl-merge':{
+      clItems=pick.map(id=>(feed?clFeed:db.ideas).find(i=>i.id===id)).filter(Boolean);
+      if(clItems.length<2)return toast('请先勾选至少两条素材');
+      const writing=clItems.every(i=>/短帖|长文|实测|读者|选题|文章/.test(i.title+i.text));
+      return modal('合并研究 · '+clItems.length+' 条',`<div class="cl-form"><label>选题<input id="cl-subject" value="${esc(writing?'如何把一次实测写成系列内容':clItems[0].title)}"></label>
+      <div class="cl-research">${clItems.map(i=>'<div><b>'+esc(i.title)+'</b><p>'+esc(i.text||i.url)+'</p>'+clA(i)+'</div>').join('')}</div>
+      <div class="cl-recap"><b>共同点与分歧</b><p>${writing?'都关注写作过程。短帖强调单独读懂，长文需要补全上下文和实测步骤。':'来源角度不同，请先确认它们是否在解决同一个问题，避免把转述当成独立证据。'}</p>
+      <b>待核实的问题</b><p>${writing?'一周能节省多少时间？读者追问最多的是哪一步？':'哪些结论还缺一手出处或自己的实验结果？'}</p></div>
+      <textarea rows="3" id="cl-addition" placeholder="补充自己的判断、实测或反例…" aria-label="我的补充"></textarea>
+      <div class="cl-footer"><button class="btn" data-act="cl-group">存为选题</button><button class="btn primary" data-act="cl-merged">合并起草 ${icon('arrow-right',15)}</button></div></div>`)
+    }
+    case 'cl-group':case 'cl-merged':{
+      const title=document.getElementById('cl-subject').value.trim(),text=document.getElementById('cl-addition').value.trim();
+      if(!title)return toast('请先填写选题');
+      for(const i of clItems)if(!clFind(i))db.ideas.unshift({...i});
+      save();
+      if(action==='cl-merged')return clStart(clItems,text,title);
+      db.ideas.unshift({id:'t'+Date.now(),title,text:[text,...clItems.map(i=>[i.title,i.url].filter(Boolean).join(' '))].filter(Boolean).join('\n'),source:'合并研究',category:'选题',topic:'选题',stamp:'刚刚',items:clItems.map(i=>i.id)});
+      save();closeModal();clPick[page]=[];clView.ideas={kind:'全部'};go('ideas');return toast('选题已存入灵感')
+    }
+    default:return
+  }
+  render()
+}
+
+
+const $=s=>document.querySelector(s), STORE='xbatch.prototype.1', esc=s=>String(s??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[c]));const fuji='./双端预览.png';
+const paths={"smartphone":"<rect width=\"14\" height=\"20\" x=\"5\" y=\"2\" rx=\"2\" ry=\"2\"/><path d=\"M12 18h.01\"/>","sparkles":"<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\"/><path d=\"M20 2v4\"/><path d=\"M22 4h-4\"/><circle cx=\"4\" cy=\"20\" r=\"2\"/>","x":"<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>","file-text":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>","cloud-check":"<path d=\"m17 15-5.5 5.5L9 18\"/><path d=\"M5.516 16.07A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 3.501 7.327\"/>","layout-template":"<rect width=\"18\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"9\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\"/><rect width=\"5\" height=\"7\" x=\"16\" y=\"14\" rx=\"1\"/>","chevron-down":"<path d=\"m6 9 6 6 6-6\"/>","heading":"<path d=\"M6 12h12\"/><path d=\"M6 20V4\"/><path d=\"M18 20V4\"/>","heading-2":"<path d=\"M4 12h8\"/><path d=\"M4 18V6\"/><path d=\"M12 18V6\"/><path d=\"M21 18h-4c0-4 4-3 4-6 0-1.5-2-2.5-4-1\"/>","bold":"<path d=\"M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8\"/>","list":"<path d=\"M3 5h.01\"/><path d=\"M3 12h.01\"/><path d=\"M3 19h.01\"/><path d=\"M8 5h13\"/><path d=\"M8 12h13\"/><path d=\"M8 19h13\"/>","image":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\"/><circle cx=\"9\" cy=\"9\" r=\"2\"/><path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\"/>","file":"<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\"/><path d=\"M14 2v5a1 1 0 0 0 1 1h5\"/>","text-select":"<path d=\"M14 21h1\"/><path d=\"M14 3h1\"/><path d=\"M19 3a2 2 0 0 1 2 2\"/><path d=\"M21 14v1\"/><path d=\"M21 19a2 2 0 0 1-2 2\"/><path d=\"M21 9v1\"/><path d=\"M3 14v1\"/><path d=\"M3 9v1\"/><path d=\"M5 21a2 2 0 0 1-2-2\"/><path d=\"M5 3a2 2 0 0 0-2 2\"/><path d=\"M7 12h10\"/><path d=\"M7 16h6\"/><path d=\"M7 8h8\"/><path d=\"M9 21h1\"/><path d=\"M9 3h1\"/>","undo":"<path d=\"M3 7v6h6\"/><path d=\"M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13\"/>","undo-2":"<path d=\"M9 14 4 9l5-5\"/><path d=\"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11\"/>","calendar-plus":"<path d=\"M16 19h6\"/><path d=\"M16 2v4\"/><path d=\"M19 16v6\"/><path d=\"M21 12.598V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8.5\"/><path d=\"M3 10h18\"/><path d=\"M8 2v4\"/>","copy":"<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\"/><path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\"/>","check":"<path d=\"M20 6 9 17l-5-5\"/>","text":"<path d=\"M21 5H3\"/><path d=\"M15 12H3\"/><path d=\"M17 19H3\"/>","external-link":"<path d=\"M15 3h6v6\"/><path d=\"M10 14 21 3\"/><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"/>","box":"<path d=\"M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z\"/><path d=\"m3.3 7 8.7 5 8.7-5\"/><path d=\"M12 22V12\"/>","gift":"<path d=\"M12 7v14\"/><path d=\"M20 11v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8\"/><path d=\"M7.5 7a1 1 0 0 1 0-5A4.8 8 0 0 1 12 7a4.8 8 0 0 1 4.5-5 1 1 0 0 1 0 5\"/><rect x=\"3\" y=\"7\" width=\"18\" height=\"4\" rx=\"1\"/>","book-open":"<path d=\"M12 7v14\"/><path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\"/>","lightbulb":"<path d=\"M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5\"/><path d=\"M9 18h6\"/><path d=\"M10 22h4\"/>","link-2":"<path d=\"M9 17H7A5 5 0 0 1 7 7h2\"/><path d=\"M15 7h2a5 5 0 1 1 0 10h-2\"/><line x1=\"8\" x2=\"16\" y1=\"12\" y2=\"12\"/>","square-check":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"m9 12 2 2 4-4\"/>","square":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/>","rotate-ccw":"<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/>","bookmark-check":"<path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\"/><path d=\"m9 10 2 2 4-4\"/>","bookmark":"<path d=\"M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z\"/>","pen-line":"<path d=\"M13 21h8\"/><path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"/>","square-pen":"<path d=\"M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7\"/><path d=\"M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z\"/>","sliders-horizontal":"<path d=\"M10 5H3\"/><path d=\"M12 19H3\"/><path d=\"M14 3v4\"/><path d=\"M16 17v4\"/><path d=\"M21 12h-9\"/><path d=\"M21 19h-5\"/><path d=\"M21 5h-7\"/><path d=\"M8 10v4\"/><path d=\"M8 12H3\"/>","plus":"<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>","layers":"<path d=\"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z\"/><path d=\"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12\"/><path d=\"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17\"/>","image-plus":"<path d=\"M16 5h6\"/><path d=\"M19 2v6\"/><path d=\"M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5\"/><path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\"/><circle cx=\"9\" cy=\"9\" r=\"2\"/>","arrow-right":"<path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/>","code-xml":"<path d=\"m18 16 4-4-4-4\"/><path d=\"m6 8-4 4 4 4\"/><path d=\"m14.5 4-5 16\"/>","boxes":"<path d=\"M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3-4.03 2.42Z\"/><path d=\"m7 16.5-4.74-2.85\"/><path d=\"m7 16.5 5-3\"/><path d=\"M7 16.5v5.17\"/><path d=\"M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5l-5 3Z\"/><path d=\"m17 16.5-5-3\"/><path d=\"m17 16.5 4.74-2.85\"/><path d=\"M17 16.5v5.17\"/><path d=\"M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0l-3 1.8Z\"/><path d=\"M12 8 7.26 5.15\"/><path d=\"m12 8 4.74-2.85\"/><path d=\"M12 13.5V8\"/>","notebook-pen":"<path d=\"M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4\"/><path d=\"M2 6h4\"/><path d=\"M2 10h4\"/><path d=\"M2 14h4\"/><path d=\"M2 18h4\"/><path d=\"M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z\"/>","asterisk":"<path d=\"M12 6v12\"/><path d=\"M17.196 9 6.804 15\"/><path d=\"m6.804 9 10.392 6\"/>","clapperboard":"<path d=\"m12.296 3.464 3.02 3.956\"/><path d=\"M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z\"/><path d=\"M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/><path d=\"m6.18 5.276 3.1 3.899\"/>","list-checks":"<path d=\"M13 5h8\"/><path d=\"M13 12h8\"/><path d=\"M13 19h8\"/><path d=\"m3 17 2 2 4-4\"/><path d=\"m3 7 2 2 4-4\"/>","zap":"<path d=\"M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z\"/>","sheet":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\"/><line x1=\"3\" x2=\"21\" y1=\"9\" y2=\"9\"/><line x1=\"3\" x2=\"21\" y1=\"15\" y2=\"15\"/><line x1=\"9\" x2=\"9\" y1=\"9\" y2=\"21\"/><line x1=\"15\" x2=\"15\" y1=\"9\" y2=\"21\"/>","calendar-days":"<path d=\"M8 2v4\"/><path d=\"M16 2v4\"/><rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\"/><path d=\"M3 10h18\"/><path d=\"M8 14h.01\"/><path d=\"M12 14h.01\"/><path d=\"M16 14h.01\"/><path d=\"M8 18h.01\"/><path d=\"M12 18h.01\"/><path d=\"M16 18h.01\"/>","compass":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z\"/>","send":"<path d=\"M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z\"/><path d=\"m21.854 2.147-10.94 10.939\"/>","history":"<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/><path d=\"M12 7v5l4 2\"/>","panel-left":"<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M9 3v18\"/>","search":"<path d=\"m21 21-4.34-4.34\"/><circle cx=\"11\" cy=\"11\" r=\"8\"/>","tag":"<path d=\"M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z\"/><circle cx=\"7.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>","hash":"<line x1=\"4\" x2=\"20\" y1=\"9\" y2=\"9\"/><line x1=\"4\" x2=\"20\" y1=\"15\" y2=\"15\"/><line x1=\"10\" x2=\"8\" y1=\"3\" y2=\"21\"/><line x1=\"16\" x2=\"14\" y1=\"3\" y2=\"21\"/>","phone":"<path d=\"M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384\"/>","settings":"<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>","badge-check":"<path d=\"M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z\"/><path d=\"m9 12 2 2 4-4\"/>","chevrons-up-down":"<path d=\"m7 15 5 5 5-5\"/><path d=\"m7 9 5-5 5 5\"/>","ellipsis":"<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/><circle cx=\"5\" cy=\"12\" r=\"1\"/>","chevron-right":"<path d=\"m9 18 6-6-6-6\"/>","arrow-up":"<path d=\"m5 12 7-7 7 7\"/><path d=\"M12 19V5\"/>","timer":"<line x1=\"10\" x2=\"14\" y1=\"2\" y2=\"2\"/><line x1=\"12\" x2=\"15\" y1=\"14\" y2=\"11\"/><circle cx=\"12\" cy=\"14\" r=\"8\"/>","arrow-left-right":"<path d=\"M8 3 4 7l4 4\"/><path d=\"M4 7h16\"/><path d=\"m16 21 4-4-4-4\"/><path d=\"M20 17H4\"/>","edit":"<path d=\"M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7\"/><path d=\"M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z\"/>","pencil-line":"<path d=\"M13 21h8\"/><path d=\"m15 5 4 4\"/><path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"/>","expand":"<path d=\"m15 15 6 6\"/><path d=\"m15 9 6-6\"/><path d=\"M21 16v5h-5\"/><path d=\"M21 8V3h-5\"/><path d=\"M3 16v5h5\"/><path d=\"m3 21 6-6\"/><path d=\"M3 8V3h5\"/><path d=\"M9 9 3 3\"/>","maximize-2":"<path d=\"M15 3h6v6\"/><path d=\"m21 3-7 7\"/><path d=\"m3 21 7-7\"/><path d=\"M9 21H3v-6\"/>","align-left":"<path d=\"M21 5H3\"/><path d=\"M15 12H3\"/><path d=\"M17 19H3\"/>","files":"<path d=\"M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8\"/><path d=\"M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z\"/><path d=\"M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1\"/>","filter":"<path d=\"M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z\"/>","combine":"<path d=\"M14 3a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1\"/><path d=\"M19 3a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1\"/><path d=\"m7 15 3 3\"/><path d=\"m7 21 3-3H5a2 2 0 0 1-2-2v-2\"/><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/>","eye":"<path d=\"M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>","messages-square":"<path d=\"M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z\"/><path d=\"M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1\"/>","stars":"<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\"/><path d=\"M20 2v4\"/><path d=\"M22 4h-4\"/><circle cx=\"4\" cy=\"20\" r=\"2\"/>","trash-2":"<path d=\"M10 11v6\"/><path d=\"M14 11v6\"/><path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\"/><path d=\"M3 6h18\"/><path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\"/>","replace":"<path d=\"M14 4a1 1 0 0 1 1-1\"/><path d=\"M15 10a1 1 0 0 1-1-1\"/><path d=\"M21 4a1 1 0 0 0-1-1\"/><path d=\"M21 9a1 1 0 0 1-1 1\"/><path d=\"m3 7 3 3 3-3\"/><path d=\"M6 10V5a2 2 0 0 1 2-2h2\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/>","skip-forward":"<path d=\"M21 4v16\"/><path d=\"M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z\"/>","clock":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6l4 2\"/>","target":"<circle cx=\"12\" cy=\"12\" r=\"10\"/><circle cx=\"12\" cy=\"12\" r=\"6\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/>","download":"<path d=\"M12 15V3\"/><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><path d=\"m7 10 5 5 5-5\"/>","upload":"<path d=\"M12 3v12\"/><path d=\"m17 8-5-5-5 5\"/><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/>"};
+function icon(name,size=18){
+ if(name==='xmark')return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="currentColor"><path d="M18.9 2H22l-7.4 8.46L23.3 22h-6.8l-5.3-7-6.1 7H1.9l7.8-8.92L1.3 2h7l4.8 6.37L18.9 2Zm-1.2 18h2L7.2 3.9H5.1Z"/></svg>`;
+ if(!paths[name])console.warn('icon?',name)
+ return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths[name]||paths.circle}</svg>`
+}
+const uid=()=>Math.random().toString(36).slice(2,11);
+const todayDate=new Date(), dateLabel=todayDate.getMonth()+1+' 月 '+todayDate.getDate()+' 日 · 星期'+'日一二三四五六'[todayDate.getDay()];
+const basePosts=[
+ ['Claude Code 改代码前的检查清单','最近给项目加了一条约定。修改前，先写明这次要改哪些文件、明确不改什么。交付时对照差异逐项检查。你也可以把这两句话放进项目说明里。','AI 编程','code-xml'],
+ ['值得收藏的 5 个开源 AI 工具','入门可以从这五个方向选。用 Ollama 跑本地模型，Open WebUI 做对话界面，Dify 搭工作流，ComfyUI 做图，Whisper 处理语音。先解决一个具体问题，再选工具。','开源项目','boxes'],
+ ['一条提示词，生成日系旅行海报','换个地名，做一套旅行海报。提示词如下 👇\n富士山与橘红列车，钴蓝和奶白色块，复古丝网印刷，保留纸张颗粒，横版无字。','提示词','image'],
+ ['从 50 粉开始做 X 工作台','为什么每天只有一两条？我数了下，从找选题到整理截图，我每天在三个应用之间切换。今晚试着把明天的三条短帖提前备好。','开发日志','notebook-pen'],
+ ['Claude Code 省时技巧','每次开工前我会写清楚三件事。先复现问题，列出允许改动的文件，最后给出能验证修复的操作。','AI 编程','asterisk'],
+ ['用 GitHub 仓库自学','把仓库的 README 和示例目录交给 AI，先问最小用例怎么跑，再问数据从哪进、从哪出，最后让它推荐三个值得先读的文件。','开源项目','box'],
+ ['免费额度领取清单','领到云资源别急着建项目。检查额度到期时间、计费地区、是否自动续费，再给测试实例设一个预算提醒。','资源福利','gift'],
+ ['一组 AI 视频分镜提示词','把动作拆成三个镜头。远景交代环境，中景表现动作，特写保留细节。每个镜头都写清主体、光源、景别和相机运动。','提示词','clapperboard'],
+ ['给 AI 一张改稿检查表','把下一篇文章发给 AI 时，请它只指出第一次读这篇的人会看不懂的地方，并告诉你缺了什么背景。','效率工具','list-checks'],
+ ['试试把一次实测写成三条短帖','先发结果，附一张对比图。第二条发操作过程，最后一条给出复现失败的条件。每条单独看也能照着做。','个人观点','pen-line'],
+ ['本地模型跑不动时我会先查哪里','换模型之前，记录可用内存、上下文长度和首字延迟。每次只调整一项，才知道到底是哪项影响了速度。','AI 编程','code-xml'],
+ ['用一句话记录通勤路上的灵感','我只记读者要解决的问题，再补充一个亲身遇到的细节。晚上回来时，直接从这两句话开始写。','效率工具','zap'],
+ ['写长文前，先问读者一个问题','最近在测试用读者的追问做长文目录。今天先记下最常被问到的三个问题。','开发日志','notebook-pen'],
+ ['手把手搭建我的第一条 AI 工作流','## 为什么要做这件事\n\n每次收集一个新工具，我都想知道三件事：它适合谁、能不能跑起来、有哪些限制。\n\n## 先用一个小例子测试\n\n','教程','file-text']
+];
+function initData(){
+ const posts=basePosts.map(([title,text,category,ic],i)=>({id:'p'+i,title,text,category,ic,img:i===2?fuji:'',state:i<2?'published':i<4||i===12?'plan':i===13?'draft':'ready',kind:i===13?'long':'short'}));
+ const slots=(list)=>list.map((id,i)=>({time:['08:30','12:30','18:00','21:30'][i],id:id==null?'':'p'+id}));
+ return {posts,ideas:initialIdeas(),schedules:[slots([0,1,2,3]),slots([12,null,null])],logs:posts.slice(0,2).map((p,i)=>({...p,time:i?'12:32':'08:36',views:i?136:284,stars:i?4:7,comments:i?2:3,likes:i?6:15})).reverse(),stats:{followers:50,blue:25,replies:3,period:'',reason:''},target:4,min:3}
+}
+function pack(data){return JSON.stringify(data,(k,v)=>k==='img'&&v===fuji?'$sample':v)}
+function unpack(str){return JSON.parse(str,(k,v)=>k==='img'&&v==='$sample'?fuji:v)}
+function loadDb(){try{return unpack(localStorage.getItem(STORE))||initData()}catch{return initData()}}
+function save(){if(inFrame)return parent.postMessage({type:'update',data:pack(db)},'*');try{localStorage.setItem(STORE,pack(db))}catch{toast('当前无法写入浏览器，请在设置中导出备份')}}
+let db,editing,page='today',day=0,expanded=-1,qFilter='ready',qTerm='',selected=[],toastTimer,modalFocus,chooseDay=1,previewing=false;
+function avatar(){return `<span class="avatar"><img src="${fuji}" alt="小川"></span>`}
+function toast(s){clearTimeout(toastTimer);$('#alert').innerHTML=`<div class="toast">${esc(s)}</div>`;toastTimer=setTimeout(()=>$('#alert').innerHTML='',2300)}
+function modal(title,html){
+ if(!$('.sheet'))modalFocus=document.activeElement;
+ $('#modal').innerHTML=`<div class="sheet-bg"><section class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="between"><h2>${esc(title)}</h2>${ib('close','x','关闭')}</div><div class="sheetbody">${html}</div></section></div>`;
+ document.body.style.overflow='hidden';$('.sheet .iconbtn')?.focus({preventScroll:true})
+}
+function closeModal(){$('#modal').innerHTML='';document.body.style.overflow='';modalFocus?.focus?.({preventScroll:true})}
+async function copy(text){
+ try{await navigator.clipboard.writeText(text);toast('正文已复制')}catch{
+ const el=document.createElement('textarea');el.value=text;document.body.append(el);el.select();let ok=false;try{ok=document.execCommand('copy')}catch{}el.remove();
+ if(ok)toast('正文已复制');else{modal('请全选复制',`<textarea style="width:100%" rows="8" id="copyarea">${esc(text)}</textarea>`);$('#copyarea').select()}
+ }}
+function ib(act,ic,label,id='',cls=''){return `<button class="iconbtn ${cls}" data-act="${act}" data-id="${esc(id)}" title="${label}" aria-label="${label}">${icon(ic)}</button>`}
+function btn(act,txt,ic='',cls='',id=''){return `<button class="btn ${cls}" data-act="${act}" data-id="${esc(id)}">${ic?icon(ic,16):''}${txt}</button>`}
+const findPost=id=>db.posts.find(x=>x.id===id), logFor=id=>db.logs.find(x=>x.id===id);
+const usable=(p,d=0)=>{if(!p||!p.text.trim()||!p.verified&&edBenefit(p))return false;let t=new Date();t.setDate(t.getDate()+d);return !p.expires||new Date(p.expires+'T23:59:59')>=t};
+const available=()=>db.posts.filter(p=>p.state==='ready'&&usable(p));
+const labelOf=p=>p.title||p.text.split('\n')[0].slice(0,30)||'未命名草稿';
+const nav={today:['今天','calendar-days'],discover:['发现','compass'],ideas:['灵感','lightbulb'],editor:['创作','square-pen'],queue:['待发布','send'],records:['记录','history']};
+const logo=`<svg class="logo" width="32" height="32" viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M1 5h9.5L18 16.5l-5.2 7.1z" fill="#161d30"/><path d="m34 31-9.5-.1L18 21l5.3-7.6L35 31z" fill="#161d30"/><path d="M23.2 4H34L12.8 32H2z" fill="currentColor"/></svg>`;
+function shell(){
+ const names=Object.keys(nav);
+ const count={ideas:db.ideas.length,queue:available().length};
+ const anchor=(k,m=false)=>`<a href="#${k}" data-act="go" data-id="${k}" class="${m?'':'navitem '}${page===k?'current':''}" title="${nav[k][0]}" ${page===k?'aria-current="page"':''}>${icon(nav[k][1],19)}<span class="tlabel">${nav[k][0]}</span>${!m&&count[k]?`<span class="count">${count[k]}</span>`:''}</a>`;
+ $('#sidebar').innerHTML=`<button class="brand" data-act="collapse" aria-label="收起或展开侧栏">${logo}<strong>X Batch</strong><i>${icon('panel-left',16)}</i></button>
+ <button class="row sidebarSearch" data-act="search" aria-label="搜索">${icon('search',16)}<span class="grow">搜索</span><kbd>⌘ K</kbd></button>
+ <span class="sidecaption">工作空间</span>${names.map(k=>anchor(k)).join('')}
+ <div class="sep"></div><div class="sidecaption">常用标签</div>
+ ${['AI 编程','提示词','开源项目','资源福利'].map((k,i)=>`<button class="bookmark" data-act="tag" data-id="${k}"><span style="color:${['#4675ef','#9969d5','#10a080','#ed9151'][i]}">${icon('hash',15)}</span>${k}</button>`).join('')}
+ <div class="sidefoot"><button class="navitem" title="手机预览" data-act="phone">${icon('smartphone',19)}<span class="tlabel">手机预览</span></button>
+ <button class="navitem" title="设置" data-act="settings">${icon('settings',19)}<span class="tlabel">设置</span></button>
+ <button class="profile" data-act="settings">${avatar()}<span class="grow"><span class="row"><b>小川</b><span class="blue">${icon('badge-check',15)}</span></span><span class="tiny">@chuan_ai</span></span>${icon('chevrons-up-down',16)}</button></div>`;
+ $('#phonebar').innerHTML=`<button class="brand" data-act="go" data-id="today">${logo}X Batch</button><div class="row">${ib('search','search','搜索')}${ib('capture','square-pen','快速记录')}<button data-act="settings" class="row" aria-label="账号与设置">${avatar()}</button></div>`;
+ $('#bottom').innerHTML=['today','discover','new','ideas','queue'].map(k=>k==='new'?`<button class="newpost" data-act="new" aria-label="新建创作">${icon('plus',25)}</button>`:anchor(k,true)).join('');
+}
+function header(){
+ let n=db.logs.length;
+ return `<header class="between heading"><div class="row left"><h1>${nav[page][0]}</h1>${page==='today'?`<span class="daystamp">${dateLabel}</span>`:''}</div>
+ <div class="row actions">${page==='today'?`<button class="mobile phoneprogress" aria-label="今日进度与发布记录" style="display:block;flex-direction:column;align-items:flex-end" data-act="go" data-id="records"><span>今日已发 <b>${n}</b> / ${db.target}</span><span class="steps">${Array.from({length:db.target},(_,i)=>`<i class="${i<n?'fill':''}"></i>`).join('')}</span></button>`:''}
+ ${page==='records'?btn('stats','记录数据','plus','primary'):`${btn('capture','快速记录','zap','desk')}${btn('new','新建创作','plus',page==='today'?'primary desk':'primary')}`}</div></header>`
+}
+function render(){
+ shell();
+ const view={today:displayToday,editor:renderEditor,discover:renderCollect,ideas:renderCollect,queue:displayQueue,records:displayRecords};
+ $('#view').innerHTML=header()+view[page]();
+}
+function go(k){
+ closeModal();if(!nav[k])return;
+ if(k==='editor'&&!editing){editing=db.posts.find(p=>p.state==='draft');if(!editing)return newDraft({})}
+ if(k==='queue'&&page!=='queue'){qTerm='';qFilter='ready';selected=[]}
+ if(k==='today'&&page!=='today'){expanded=-1;day=0}
+ page=k;render();window.scrollTo(0,0)
+}
+function newDraft(data={}){
+ const p={title:'',text:'',category:'短帖',img:'',...data,id:uid(),state:'draft'};
+ db.posts.unshift(p);editing=p;save();go('editor')
+}
+function editPost(p){if(p.state==='published')return newDraft({...p});editing=p;go('editor')}
+function mark(p){
+ const look={'AI 编程':['#fff0e9','#d36740','asterisk'],'提示词':['#f0ecff','#8556d3','sparkles'],'开源项目':['#edf0f4','#222838','box'],'资源福利':['#e4f7f0','#0d9a75','gift'],'开发日志':['#e9f2ff','#4273eb','notebook-pen']};
+ const [bg,fg,ic]=look[p.category]||['#edf3ff','#3865dc','file-text'];
+ return `<span class="tmark" style="background:${bg};color:${fg}">${icon(p.ic||ic,21)}</span>`
+}
+function mini(p,action='plan',label='安排时段'){
+ return `<div class="mini">${mark(p)}<button class="grow" data-act="detail" data-id="${p.id}"><strong class="ellipsis">${esc(labelOf(p))}</strong><span class="tiny ellipsis">${esc(p.category)} · ${p.kind==='long'?'长文':'短帖'}</span></button>${ib(action,action==='plan'?'plus':'arrow-right',label,p.id)}</div>`
+}
+function displayToday(){
+ const slots=db.schedules[day], n=db.logs.length,ready=available(),todo=slots.findIndex(s=>!s.skip&&s.id&&findPost(s.id)?.state!=='published');
+ const active=expanded===-1?todo:expanded;
+ return `<div class="workgrid"><section class="panel nextpanel">
+ <div class="between sectionhead"><h2>发布计划</h2>
+ <div class="row"><div class="tabbar">${['今天','明天'].map((name,i)=>`<button data-act="day" data-id="${i}" class="${day===i?'selected':''}">${name}</button>`).join('')}</div>${ib('slots','sliders-horizontal','管理时段')}</div></div>
+ <div class="schedule">${slots.map((s,i)=>slotLine(s,i,todo,active)).join('')||'<div class="empty">今天还没有安排</div>'}</div>
+ ${day&&slots.some(s=>!s.skip&&!s.id)?'<button class="addslot blue" data-act="bulk">'+icon('calendar-plus',16)+'从库存补齐明天</button>':''}<button class="addslot" data-act="slots">${icon('plus',16)}添加时段</button></section>
+ <aside class="stack">
+ <section class="panel pad progressbox"><div class="between"><h2>今日进度</h2><button class="row link" data-act="go" data-id="records">查看记录 ${icon('chevron-right',15)}</button></div>
+ <div class="progressinfo"><div class="ring"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="43" fill="none" stroke="#e9effd" stroke-width="9"/><circle cx="50" cy="50" r="43" fill="none" transform="rotate(-90 50 50)" stroke="var(--blue)" stroke-width="9" stroke-dasharray="${Math.min(n/db.target,1)*270} 271" stroke-linecap="round"/></svg><b>${Math.round(n/db.target*100)}%</b></div>
+ <div><div class="progressnum">${n} <small>/ ${db.target} 条</small></div><div class="sub">${n>=db.target?'今日目标已完成':n>=db.min?'已完成保底目标':'再发 '+(db.min-n)+' 条完成保底'}</div></div></div>
+ <div class="row progressdigits"><button data-act="go" data-id="queue"><span class="sub">可用库存</span><span class="number">${ready.length}<i>${ready.length<5?'需补稿':''}</i></span></button><i></i><button data-act="day" data-id="1"><span class="sub">明日备稿</span><span class="number">${db.schedules[1].filter(s=>s.id&&!s.skip).length}<span class="sub">/ ${db.schedules[1].length}</span></span></button></div>
+ </section>
+ <section class="panel pad"><div class="between"><h2>待发布</h2><button class="row link" data-act="go" data-id="queue">全部 ${icon('chevron-right',15)}</button></div>
+ <div class="minilist">${ready.slice(0,4).map(p=>mini(p)).join('')||btn('new','补充稿件','plus','pale','')}</div></section>
+ <section class="panel pad scratch"><div class="between"><h2>灵感速记</h2>${icon('lightbulb',18)}</div><textarea class="quicknote" id="scratch" placeholder="记下一个想法，或粘贴链接…">${esc(db.scratch)}</textarea><div class="between">${ib('attach','image-plus','插入图片')}${btn('jot','保存灵感','arrow-up','small pale')}</div></section>
+ </aside></div>`
+}
+function slotLine(s,i,todo,active){
+ const p=logFor(s.id)||findPost(s.id),done=p?.state==='published',open=!!p&&i===active&&!s.skip,next=i===todo,good=usable(p,day);
+ return `<div class="slot ${done?'done':''} ${open?'isactive':''} ${next?'nextslot':''}">
+ <div class="track"><span class="marker">${done?icon('check',13):''}</span></div>
+ <div class="slotmain"><div class="row slotline"><button class="timer" data-act="slots" aria-label="更改时段">${esc(s.time)}</button>
+ ${!p||s.skip?`<button class="slotname grow muted" data-act="choose" data-id="${i}">${s.skip?'已跳过，重新安排':'尚未安排'}</button>${btn('choose','选稿','plus','small ghost',i)}`:open?
+ `<span class="tag ${done?'ok':!good?'warn':'live'}">${done?'已发布':!good?'需复核':day?'明日备稿':next?'下一条':'待发布'}</span><span class="grow"></span>${!done?`<button class="row quiet" data-act="choose" data-id="${i}">${icon('arrow-left-right',15)}换稿</button>${ib('edit','pencil-line','编辑',p.id)}`:''}`:
+ `<button data-act="expand" class="grow slotname ellipsis" data-id="${i}">${esc(labelOf(p))}</button>${done?'<span class="posted">已发布</span>':`<span class="tag ${!good?'warn':''}">${good?'待发布':'需复核'}</span>`}`}
+ ${ib('options','ellipsis','更多操作',i)}</div>
+ ${open?`<div class="inlinepost"><button class="headline" data-act="detail" data-id="${p.id}">${esc(labelOf(p))}</button>
+ <p class="postbody">${esc(p.text.length>180?p.text.slice(0,180)+'…':p.text)}</p>
+ ${p.img?`<button class="cover" data-act="photo" data-id="${p.id}"><img alt="稿件配图" src="${esc(p.img)}"><span>${icon('maximize-2',16)}</span></button>`:''}
+ <div class="between posttools"><div class="row desktop sub">${icon(p.kind==='long'?'file-text':'align-left',16)}${p.kind==='long'?'长文':'短帖'} · ${p.text.length} 字</div>
+ <div class="row grow toolsend" style="justify-content:flex-end">${btn('copy','复制正文','copy','',p.id)}
+ ${done?btn('record','查看记录','history','primary',p.id):day?btn('edit','编辑稿件','pencil-line','primary',p.id):good?btn('send','打开 X','xmark','black',p.id)+btn('confirm','确认发布','check','primary',p.id):btn('edit','复核稿件','pencil-line','primary',p.id)}</div></div></div>`:''}</div></div>`
+}
+
+
+
+const captions={ready:'已就绪',plan:'已排期',draft:'草稿',published:'已发布'};
+const stateText=p=>p.state==='published'?'已发布':edExpired(p)?'已过期':edBenefit(p)&&!p.verified?'待核实':captions[p.state];
+function listing(p){
+ return `<div class="draftline"><input type="checkbox" class="checkpick" aria-label="选择 ${esc(labelOf(p))}" data-pick="${p.id}" ${selected.includes(p.id)?'checked':''}>${mark(p)}
+ <div class="grow"><button class="dtitle" data-act="detail" data-id="${p.id}">${esc(labelOf(p))}</button><span class="sub">${esc(p.category)} · ${p.kind==='long'?'长文':'短帖'} · ${p.text.length} 字</span></div>
+ <div class="row"><span class="tag ${p.state==='ready'&&usable(p)?'ok':''}">${stateText(p)}</span>${p.state==='ready'&&usable(p)?btn('plan','排期','calendar-plus','small',p.id):''}${ib('edit',p.state==='published'?'files':'pencil-line',p.state==='published'?'另存为草稿':'编辑',p.id)}</div></div>`
+}
+function displayQueue(){
+ let subset=db.posts.filter(p=>qTerm?p.category===qTerm:qFilter==='all'||p.state===qFilter);
+ return `<section class="panel pad"><div class="between wrap gap"><div class="tabbar">${Object.keys(captions).concat('all').filter(k=>k!=='published').map(k=>`<button data-act="filter" data-id="${k}" class="${!qTerm&&qFilter===k?'selected':''}">${captions[k]||'全部'}</button>`).join('')}</div>
+ ${qTerm?btn('filter',esc(qTerm),'x','small pale','all'):''}
+ <div class="row wrap">${selected.length?btn('unpick','取消选择','','ghost small'):''}${btn('combine','合成长文','layers','small')}${btn('bulk',selected.length?'排到明天 · '+selected.length:'排到明天','calendar-plus','primary small')}</div></div>
+ <div style="margin-top:14px">${subset.map(listing).join('')||'<div class="empty">还没有这类稿件</div>'}</div></section>
+ <div style="margin-top:22px" class="panel pad"><div class="between"><h2>明日备稿</h2>${btn('tomorrow','调整时段','calendar-days','small')}</div>
+ ${db.schedules[1].map((s,i)=>`<div class="draftline"><div class="timer">${s.time}</div><div class="grow">${s.id?esc(labelOf(findPost(s.id))):s.skip?'已跳过':'还没有安排稿件'}</div>${btn('choose-tomorrow',s.id?'换稿':'选稿',s.id?'arrow-left-right':'plus','small',i)}</div>`).join('')}</div>`
+}
+const field=(label,key,v='',type='text',hint='')=>`<label class="field">${label}<input id="f-${key}" type="${type}" value="${esc(v)}" placeholder="${hint}" ${type==='number'?'min="0"':''}></label>`;
+const val=k=>$('#f-'+k)?.value.trim()||'';
+function displayRecords(){
+ return `<div class="col" style="gap:22px">
+ <section class="panel pad"><div class="summary">${[['已确认主帖',db.logs.length],['粉丝数',db.stats.followers],['蓝 V 有效曝光',db.stats.blue]].map(x=>`<div><div class="sub">${x[0]}</div><div class="progressnum">${esc(x[1]===''?'暂无':x[1])}</div></div>`).join('')}</div><div class="sep"></div>
+ <p class="sub">回复 ${esc(db.stats.replies||0)} 次，单独统计。有效曝光统计周期${db.stats.period?'为 '+esc(db.stats.period):'待核对'}。</p>
+ ${db.stats.reason?`<p class="sub">复盘笔记 · ${esc(db.stats.reason)}</p>`:''}</section>
+ <section class="panel pad"><div class="between"><h2>发布记录</h2><span class="sub">${dateLabel}</span></div>
+ ${db.logs.map(l=>`<div class="draftline">${l.img?`<img src="${esc(l.img)}" width="58" height="44" style="border-radius:7px;object-fit:cover" alt="已发布配图">`:mark(l)}
+ <div class="grow"><button class="dtitle" data-act="record" data-id="${l.id}">${esc(labelOf(l))}</button><div class="sub">${esc(l.time)} · X · ${esc(l.category)}</div></div>
+ <div class="row sub">${icon('eye',15)}${esc(l.views||'暂无')} ${icon('bookmark',14)}${esc(l.stars||'暂无')}</div>${ib('record','chevron-right','查看记录',l.id)}</div>`).join('')||'<p class="empty">今天还没有发布记录</p>'}
+ </section><div class="between wrap gap"><p class="sub">原型使用示例数据，修改保存在本机。</p>${btn('question','评论转选题','messages-square','')}</div></div>`
+}
+function showRecord(p){
+ const l=logFor(p.id);if(!l)return;
+ modal('发布记录',`<div class="col"><div><span class="sub">X · ${esc(l.time)} · 已手动确认</span><h2 style="margin:8px 0">${esc(labelOf(l))}</h2><p style="white-space:pre-wrap">${esc(l.text)}</p></div>${l.img?`<img src="${esc(l.img)}" alt="发布配图" style="border-radius:9px">`:''}
+ ${field('原帖链接','url',l.url,'url','https://x.com/...')}<div class="slotpicker">${[['普通曝光','views'],['收藏','stars'],['点赞','likes'],['转发','shares'],['回复','comments'],['备稿用时（分钟）','prep'],['发布用时（分钟）','postTime'],['数据采集时间','sample','datetime-local']].map(([n,k,t])=>field(n,k,l[k],t||'number')).join('')}</div>
+ <div class="row wrap">${btn('undoLog','撤销记录','','ghost small danger',p.id)}${btn('question','追问转选题','','small',p.id)}${btn('logsave','保存记录','','primary small',p.id)}</div></div>`)
+}
+function showStats(){
+ modal('记录今日数据',`<div class="col"><p class="sub">主帖根据确认发布的记录统计。后台没有的指标留空。</p><div class="slotpicker">${field('粉丝总数','followers',db.stats.followers,'number')}${field('回复数','replies',db.stats.replies,'number')}</div>
+ ${field('蓝 V 有效曝光','blue',db.stats.blue,'number')}${field('统计周期','period',db.stats.period,'text','按 X 后台的起止日期填写')}${field('复盘笔记','reason',db.stats.reason,'text','今天哪一步最费时间？')}${btn('saveStats','保存数据','check','primary')}</div>`)
+}
+function previewPost(p){
+ const published=p.state==='published';
+ modal('稿件详情',`<div class="col"><div class="row"><span class="tag live">${stateText(p)}</span><span class="sub">${esc(p.category)} · ${p.text.length} 字</span></div><h2>${esc(labelOf(p))}</h2><p style="white-space:pre-wrap;line-height:1.85">${esc(p.text)}</p>
+ ${p.img?`<button class="cover" data-act="photo" data-id="${p.id}"><img src="${esc(p.img)}" alt="稿件配图"></button>`:''}
+ ${p.refs?.length?`<div class="sub">参考来源<br>${p.refs.map(esc).join('<br>')}</div>`:''}
+ <div class="row wrap">${btn('edit',published?'复制到创作':'编辑','pencil-line','',p.id)}${btn('copy','复制正文','copy','',p.id)}${published?btn('record','记录','history','primary',p.id):usable(p)?btn('plan','安排时段','calendar-plus','primary',p.id):''}</div></div>`)
+}
+function scheduleModal(){
+ modal('管理'+(day?'明天':'今天')+'的时段',`<div class="col">${db.schedules[day].map((s,i)=>`<div class="row"><input type="time" value="${s.time}" aria-label="发布时段" data-time="${i}" style="width:134px"><span class="ellipsis grow">${s.id?esc(labelOf(findPost(s.id))):'未安排'}</span>${findPost(s.id)?.state==='published'?'<span class="tag ok">已发布</span>':ib('removeSlot','trash-2','移除时段',i)}</div>`).join('')}
+ <div class="sep" style="margin:0"></div><div class="between">${btn('addSlot','添加时段','plus')}${btn('saveSlots','保存时段','check','primary')}</div></div>`);
+}
+function updateTimes(){
+ const slots=db.schedules[day],times=[...document.querySelectorAll('[data-time]')].map(x=>x.value);
+ if(times.some(t=>!t)||new Set(times).size!==times.length){toast('请填写不同的时间');return false}
+ slots.forEach((s,i)=>s.time=times[i]);return true
+}
+function choose(i){
+ const s=db.schedules[day][i];
+ const pool=available().filter(p=>usable(p,day));
+ modal((day?'明天':'今天')+' '+s.time+' · 选择稿件',`<p class="sub">${pool.length} 条可用。换稿后原稿会回到库存。</p>
+ ${pool.map(p=>mini(p,'replace','选择稿件').replace('class="mini"','class="mini" data-slot="'+i+'"').replace('data-act="detail"','data-act="replace"')).join('')||'<p class="empty">没有适用的就绪稿</p>'}
+ <div class="row" style="margin-top:16px">${btn('new','新建创作','plus','pale')}${btn('discover','去发现','compass')}</div>`)
+}
+function planDraft(id,d){
+ const p=findPost(id);if(!p||!usable(p))return toast('请先补齐正文并核实有效期');
+ chooseDay=d??(page==='today'?day:1);
+ modal('安排时段',`<div class="col"><strong>${esc(labelOf(p))}</strong>
+ <div class="row">${['今天','明天'].map((x,i)=>btn('planDay',x,'',i===chooseDay?'primary small':'small',i+':'+id)).join('')}</div>
+ <div class="slotpicker">${db.schedules[chooseDay].map((s,i)=>`<button data-act="planAt" data-id="${id}" data-slot="${i}" ${findPost(s.id)?.state==='published'||s.id===id?'disabled':''}><span class="timer">${s.time}</span><div class="sub ellipsis" style="margin-top:5px">${s.id?esc(labelOf(findPost(s.id))):'空闲'}</div></button>`).join('')}</div>
+ <p class="sub">已有安排时，原稿会回到库存。原型仅提醒，不会自动发出。</p></div>`)
+}
+function freeSlot(s){
+ const p=findPost(s.id);if(p&&p.state!=='published')p.state='ready';
+ s.id='';s.skip=false
+}
+function assign(d,i,p){
+ if(!usable(p,d))return toast('稿件未核实或在该日已过期');
+ const slot=db.schedules[d][i];if(findPost(slot.id)?.state==='published')return;
+ for(const s of db.schedules.flat())if(s.id===p.id)freeSlot(s);
+ freeSlot(slot);slot.id=p.id;p.state='plan';day=d;expanded=i;save();closeModal();if(page==='editor'){page='today';window.scrollTo(0,0)}render();toast('已安排到'+(d?'明天':'今天')+' '+slot.time)
+}
+function showOptions(i){
+ const s=db.schedules[day][i],p=findPost(s.id),done=p?.state==='published';
+ const op=(a,c,t,id)=>`<button class="menuline" data-act="${a}" data-id="${id}">${icon(c)}${t}</button>`;
+ modal((day?'明天':'今天')+' · '+s.time,`${p?op('detail','file-text','查看完整稿件',p.id)+op('edit','pencil-line',done?'另存为新稿':'编辑稿件',p.id)+op('copy','copy','复制正文',p.id):''}
+ ${done?op('record','history','查看发布记录',p.id):op('choose','arrow-left-right','从库存选稿',i)+op('skip','skip-forward',s.skip?'恢复时段':'跳过此时段',i)}
+ ${op('slots','clock','管理时段',i)}`)
+}
+function confirmSend(p,mode){
+ if(!usable(p)||p.state==='published')return;
+ if(mode==='send'){
+ modal('打开 X · 模拟预览',`<div class="col"><div class="row">${avatar()}<b>小川</b><span class="sub">@chuan_ai</span></div><div style="white-space:pre-line;line-height:1.8">${esc(edPlain(edFull(p)))}</div>${p.img?`<img src="${esc(p.img)}" alt="配图" style="border-radius:10px">`:''}<div class="sub">这里模拟从工作台跳转到 X。不会访问你的账号或公开发帖。</div><div class="row wrap">${btn('close','返回')}${btn('confirm','模拟发出并返回','xmark','black',p.id)}</div></div>`);return
+ }
+ modal('确认发布记录',`<div class="col"><p class="sub">请核对实际发出的内容。确认仅更新原型记录，不会发到 X。</p><label class="field">实际正文<textarea id="f-text" rows="5">${esc(edPlain(edFull(p)))}</textarea></label>${field('原帖链接（可稍后补充）','url','','url','https://x.com/...')}${field('发布时间','time',db.schedules[0].find(s=>s.id===p.id)?.time||'18:00','time')}
+ <div class="row">${btn('close','暂不记录')}${btn('commit','确认已发布','check','primary',p.id)}</div></div>`)
+}
+function changeDone(msg){closeModal();save();render();if(msg)toast(msg)}
+function doPublish(p){
+ if(!p||p.state==='published'||logFor(p.id))return;
+ if(!val('text')||!val('time'))return toast('请补齐正文和时间');
+ if(!usable(p))return toast('稿件需要重新核对');
+ p.state='published';db.logs.unshift({...p,text:val('text'),time:val('time'),url:val('url')});expanded=-1;
+ changeDone('已记录发布，可在「记录」中查看')
+}
+
+
+function searchMatches(t=''){
+ const lower=t.toLowerCase(),list=[...db.posts,...db.ideas].filter(p=>(p.title+p.text+p.category).toLowerCase().includes(lower));
+ $('#matches').innerHTML=list.map(p=>`<button class="menuline" data-act="${findPost(p.id)?'detail':'ideaDetail'}" data-id="${esc(p.id)}">${icon(findPost(p.id)?'file-text':'lightbulb',17)}<span class="grow ellipsis">${esc(labelOf(p))}</span><span class="tiny">${esc(p.category)}</span></button>`).join('')||'<p class="empty">没有匹配的内容</p>'
+}
+function search(){
+ modal('搜索稿件与灵感','<input id="find" style="width:100%" placeholder="输入关键词，例如 AI 编程"><div id="matches" style="max-height:51vh;overflow:auto;margin-top:12px"></div>');
+ $('#find').focus();searchMatches()
+}
+function settings(){
+ modal('工作台设置',`<div class="col"><div class="row">${avatar()}<div class="grow"><b>小川</b><div class="sub">@chuan_ai · 原型示例</div></div>${btn('go','发布记录','history','small','records')}</div>
+ <div class="slotpicker">${field('每日保底','min',db.min,'number')}${field('每日目标','target',db.target,'number')}</div>
+ ${btn('goals','保存发布目标','check','primary')}
+ <div class="sub">时段按本机时间展示。原型使用固定的示例日程和本地规则，数据只保存在当前浏览器。手机预览与此窗口共享数据。</div>
+ <div class="row wrap">${btn('download','导出备份','download','small')}<label class="btn small">${icon('upload',15)}恢复备份<input type="file" id="upload" accept="application/json" hidden></label>${btn('reset','重置示例','','ghost small danger')}</div></div>`)
+}
+let restored=null;
+function reviewBackup(file){
+ if(!file)return;
+ file.text().then(s=>{
+ const r=unpack(s);
+ const valid=p=>p&&/^[\w-]+$/.test(p.id)&&typeof p.text==='string'&&typeof p.title==='string'&&(!p.img||/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(p.img));
+ if(!r||![r.posts,r.ideas,r.logs].every(a=>Array.isArray(a)&&a.every(valid))||r.schedules?.length!==2||!r.stats||!r.schedules.every(a=>a.every(x=>/^\d\d:\d\d$/.test(x.time)&&(!x.id||r.posts.some(p=>p.id===x.id))))||!Number.isInteger(r.target)||r.target<1||r.target>12||!Number.isInteger(r.min))throw Error();
+ restored=r;const same=r.posts.filter(x=>findPost(x.id)).length;
+ modal('恢复备份',`<div class="col"><p>包含 ${r.posts.length} 份稿件、${r.ideas.length} 条灵感、${r.logs.length} 条记录，其中 ${same} 份稿件与本机编号相同。</p><p>恢复将替换当前原型数据，请先导出需要保留的内容。</p><div class="row">${btn('close','取消')}${btn('restore','确认替换','','primary')}</div></div>`)
+ }).catch(()=>toast('无法读取这份备份，请选用本原型导出的文件'))
+}
+function resetSession(next){
+ db=next;editing=null;page='today';day=0;expanded=-1;selected=[];qTerm='';changeDone('已更新原型数据')
+}
+function openPhone(){
+ previewing=true;document.body.style.overflow='hidden';
+ $('#preview').innerHTML=`<div class="preview-bg"><div class="between"><b>手机预览</b><span style="font-size:12px">与电脑端共享本次操作</span>${ib('closePhone','x','退出手机预览')}</div><iframe title="工作台手机预览" src="${esc(location.href.split('#')[0])}#mobile"></iframe></div>`
+}
+function closePhone(){previewing=false;$('#preview').replaceChildren();document.body.style.overflow='';render()}
+const inFrame=window.self!==window.top&&location.hash==='#mobile';
+window.addEventListener('message',e=>{
+ if(inFrame&&e.source===parent&&e.data?.type==='show'){
+ db=unpack(e.data.data);editing=findPost(e.data.editId);day=e.data.day;expanded=e.data.expanded;page=e.data.page;render()
+ }else if(!inFrame&&previewing&&e.source===$('#preview iframe')?.contentWindow){
+ if(e.data?.type==='ready')e.source.postMessage({type:'show',data:pack(db),page,editId:editing?.id,day,expanded},'*');
+ if(e.data?.type==='update'){db=unpack(e.data.data);editing=findPost(editing?.id);save()}
+ if(e.data?.type==='dismiss')closePhone()
+ }
+});
+if(inFrame&&location.hash==='#mobile')setTimeout(()=>parent.postMessage({type:'ready'},'*'),0);
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){
+ if($('#modal').children.length)return closeModal();
+ if(inFrame)return parent.postMessage({type:'dismiss'},'*');
+ if(previewing)closePhone()
+ }
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();search()}
+});
+document.addEventListener('input',e=>{
+ if(e.target.id==='find')searchMatches(e.target.value.trim());
+ if(e.target.id==='scratch'){db.scratch=e.target.value;save()}
+});
+document.addEventListener('change',e=>{
+ if(e.target.dataset.pick){
+ const id=e.target.dataset.pick;
+ selected=e.target.checked?[...selected,id]:selected.filter(v=>v!==id);render()
+ }
+ if(e.target.id==='upload')reviewBackup(e.target.files[0])
+});
+document.addEventListener('click',e=>{
+ if(e.target.classList.contains('sheet-bg'))return closeModal();
+ if(e.target.classList.contains('preview-bg'))return closePhone();
+ const el=e.target.closest('[data-act]');if(!el)return;
+ e.preventDefault();const {act:a,id}=el.dataset,p=logFor(id)||findPost(id),i=Number(id),slots=db.schedules[day];
+ if(a.startsWith('cl-'))return collectAction(a,el);
+ if(a.startsWith('ed-'))return editorAction(a,el);
+ switch(a){
+ case 'close':return closeModal();
+ case 'go':return go(id);
+ case 'capture':return quickCapture();
+ case 'new':return newDraft();
+ case 'tag':go('queue');qTerm=id;render();break;
+ case 'edit':return editPost(p);
+ case 'collapse':document.body.classList.toggle('collapse');break;
+ case 'search':return search();
+ case 'ideaDetail':return quickCapture(db.ideas.find(x=>x.id===id));
+ case 'settings':return settings();
+ case 'goals':{
+ let min=+val('min'),target=+val('target');
+ if(!Number.isInteger(min)||!Number.isInteger(target)||min<1||target>12||target<min)return toast('目标应介于保底和 12 之间，保底至少为 1');
+ db.min=min;db.target=target;return changeDone('发布目标已保存')
+ }
+ case 'phone':return !inFrame&&openPhone();
+ case 'closePhone':return closePhone();
+ case 'day':day=i;expanded=-1;render();break;
+ case 'expand':expanded=i;render();break;
+ case 'detail':return previewPost(p);
+ case 'photo':return modal('稿件配图',`<div class="col"><img alt="配图" src="${esc(p.img)}" style="width:100%;border-radius:10px"><a download="x-batch-配图" class="btn" href="${esc(p.img)}">${icon('download',16)}保存图片</a></div>`);
+ case 'copy':return copy(edPlain(edFull(p)));
+ case 'send':case 'confirm':return confirmSend(p,a);
+ case 'commit':return doPublish(p);
+ case 'options':return showOptions(i);
+ case 'skip':{const skip=!slots[i].skip;freeSlot(slots[i]);slots[i].skip=skip;expanded=-1;return changeDone()}
+ case 'choose':return choose(i);
+ case 'choose-tomorrow':day=1;return choose(i);
+ case 'tomorrow':go('today');day=1;return render();
+ case 'replace':return assign(day,Number(el.closest('[data-slot]').dataset.slot),p);
+ case 'plan':return planDraft(id);
+ case 'planDay':{const [d,k]=id.split(':');return planDraft(k,+d)}
+ case 'planAt':return assign(chooseDay,Number(el.dataset.slot),p);
+ case 'slots':return scheduleModal();
+ case 'addSlot':case 'removeSlot':case 'saveSlots':{
+ if(!updateTimes())return;
+ if(a==='addSlot'){
+ const t=['15:00','22:30','10:30','19:30','07:00','20:30','13:30','09:00','17:00','11:00','16:00','23:00'].find(t=>!slots.some(s=>s.time===t));
+ if(!t||slots.length>=12)return toast('最多支持 12 个时段');slots.push({time:t,id:''})
+ }
+ if(a==='removeSlot'){freeSlot(slots[i]);slots.splice(i,1)}
+ slots.sort((x,y)=>x.time.localeCompare(y.time));expanded=-1;save();render();
+ if(a==='saveSlots')return changeDone('时段已保存');
+ return scheduleModal()
+ }
+ case 'filter':qFilter=id;qTerm='';render();break;
+ case 'bulk':return showBulk();
+ case 'doBulk':{
+ const pairs=bulkSlots();
+ if(!pairs.length)return toast('没有可安排的空位');
+ for(const {slot,p} of pairs){slot.id=p.id;p.state='plan'}
+ selected=[];save();go('today');day=1;expanded=-1;render();return toast('明天新增 '+pairs.length+' 条安排')
+ }
+ case 'unpick':selected=[];render();break;
+ case 'combine':{
+ if(selected.length<2)return toast('先勾选两份或更多稿件');
+ const items=selected.map(findPost);selected=[];
+ return newDraft({title:labelOf(items[0])+' · 合集',text:items.map(x=>'## '+labelOf(x)+'\n\n'+x.text).join('\n\n'),kind:'long',category:'多帖整合',refs:items.map(labelOf)})
+ }
+ case 'attach':{let text=db.scratch;quickCapture();$('#cl-txt').value=text||'';$('#cl-file').click();break}
+ case 'jot':{
+ const v=$('#scratch').value.trim();if(!v)return quickCapture();
+ if(/https?:\/\//.test(v)){quickCapture();$('#cl-txt').value=v;break}
+ db.ideas.unshift({id:uid(),title:v.slice(0,28),text:v.length>28?v.slice(28):'',stamp:'刚刚',category:'想法',source:'随手记'});db.scratch='';return changeDone('已保存到灵感')
+ }
+ case 'record':return showRecord(p);
+ case 'stats':return showStats();
+ case 'saveStats':case 'logsave':{
+ const target=a==='saveStats'?db.stats:logFor(id),inputs=[...document.querySelectorAll('.sheetbody input')];
+ if(inputs.some(x=>!x.reportValidity()))return;
+ inputs.forEach(el=>target[el.id.slice(2)]=el.value.trim());return changeDone('数据已保存')
+ }
+ case 'undoLog':return modal('撤销这条记录？',`<div class="col">只调整本地统计，不影响 X 上的内容。<div class="row">${btn('close','取消')}${btn('clearLog','撤销记录','','primary',id)}</div></div>`);
+ case 'clearLog':db.logs=db.logs.filter(l=>l.id!==id);findPost(id).state=db.schedules.flat().some(s=>s.id===id)?'plan':'ready';expanded=-1;return changeDone('已撤销本地记录');
+ case 'question':return modal('把追问变成选题',`<div class="col"><textarea rows="5" placeholder="读者还想知道什么？" id="f-question"></textarea>${btn('toIdea','转为短帖草稿','square-pen','primary',id)}</div>`);
+ case 'toIdea':{const v=val('question');if(!v)return toast('请先写下问题');db.ideas.unshift({id:uid(),title:v,text:'',source:'评论区',stamp:'刚刚',category:'想法'});return newDraft({title:v,text:v+'\n\n',refs:p?[labelOf(p)]:[]})}
+ case 'reset':return modal('重置示例？',`<div class="col"><p>当前浏览器里对原型的修改将被清除。可以先在设置中导出备份。</p><div class="row">${btn('close','取消')}${btn('resetConfirm','确认重置','','primary')}</div></div>`);
+ case 'resetConfirm':return resetSession(initData());
+ case 'download':{
+ const link=document.createElement('a');link.download='X-Batch-备份.json';link.href=URL.createObjectURL(new Blob([pack(db)],{type:'application/json'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);break
+ }
+ case 'restore':if(restored)resetSession(restored);break;
+ }
+});
+
+
+function bulkSlots(){
+ const list=page==='queue'&&selected.length?selected.map(findPost):available();
+ const valid=list.filter(p=>p?.state==='ready'&&usable(p,1));
+ return db.schedules[1].filter(s=>!s.skip&&!s.id).slice(0,valid.length).map((slot,i)=>({slot,p:valid[i]}))
+}
+function showBulk(){
+ const pairs=bulkSlots();
+ if(!pairs.length)return toast(db.schedules[1].some(s=>!s.skip&&!s.id)?'请先准备可用的就绪稿':'明天已排满，可以单独换稿');
+ modal('排到明天',`<div class="col"><p class="sub">${page==='queue'&&selected.length?'按勾选顺序':'从可用库存中'}填入 ${pairs.length} 个空位，保留已有安排。仅排期，不自动发布。</p>
+ ${pairs.map(({slot,p})=>`<div class="row gap"><b class="blue">${slot.time}</b><span>${esc(labelOf(p))}</span></div>`).join('')}
+ <div class="row wrap" style="margin-top:10px">${btn('close','取消')}${btn('doBulk','确认排期','check','primary')}</div></div>`)
+}
+
+
+db=loadDb();render();
+</script></body></html>
