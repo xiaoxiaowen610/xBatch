@@ -472,10 +472,21 @@ export const RECOMMEND_SECTIONS = [
 
 export type RecommendSectionName = typeof RECOMMEND_SECTIONS[number]['name'];
 
+export function isMaterialSurge(growthLabel?: string): boolean {
+  if (!growthLabel) return false;
+  const rankJump = growthLabel.match(/↑(\d+)/);
+  if (rankJump && Number(rankJump[1]) >= 3) return true;
+  const signalJump = growthLabel.match(/\+(\d+)/);
+  if (signalJump && Number(signalJump[1]) >= 15) return true;
+  return false;
+}
+
 export function recommendationSection(item: DiscoverCandidate): RecommendSectionName {
   const { category, format } = classifyCandidate(item);
   if (
-    item.rank
+    (item.risingScore ?? 0) >= 60
+    || Boolean(item.velocityLabel && item.source === 'HN')
+    || item.rank
     || (item.bucket === 'ai_hot' && (item.heat ?? 0) >= 85)
     || format === '新闻'
     || (category === 'AI 动态' && format !== '经验分享' && format !== '开源项目' && (item.heat ?? 0) >= 80)
@@ -545,7 +556,7 @@ export function selectDiscoverCandidates(
         item.risingScore
         ?? (item.rank ? Math.max(10, 120 - item.rank * 8) : item.heat ? Math.min(100, item.heat) : item.signalValue ? Math.min(80, item.signalValue) : 20);
       const freshnessBonus = item.dayGroup === '今天' ? 24 : item.dayGroup === '昨天' ? 8 : 0;
-      const surgeBonus = item.growthLabel && /(?:↑|\+)/.test(item.growthLabel) ? 45 : 0;
+      const surgeBonus = isMaterialSurge(item.growthLabel) ? 45 : 0;
       const decay = surgeBonus ? 0 : seenCount(item) * 24;
       return base + freshnessBonus + surgeBonus - decay;
     };

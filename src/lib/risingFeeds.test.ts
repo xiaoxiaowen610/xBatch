@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_FILTERS, selectDiscoverCandidates, type DiscoverCandidate } from './discover';
+import { DEFAULT_FILTERS, isMaterialSurge, recommendationSection, selectDiscoverCandidates, type DiscoverCandidate } from './discover';
 import { loadGithubFeed } from './githubFeed';
 import { loadHackerNewsRising, loadHuggingFaceTrending } from './risingFeeds';
 import {
@@ -242,5 +242,21 @@ describe('实时上升源（HN 飙升、HuggingFace 飙升、GitHub 7 天黑马�
     });
     expect(recOrder.items[0]?.id).not.toBe('hynix-stale');
     expect(recOrder.items[recOrder.items.length - 1]?.id).toBe('hynix-stale');
+
+    // A tiny +1 signal trickle on an already-seen item must NOT defeat exposure decay, while HN rising stories qualify for 今日热点
+    expect(isMaterialSurge('较上次+1 信号')).toBe(false);
+    expect(isMaterialSurge('排名 ↑4 · 较上次+15 信号')).toBe(true);
+    expect(recommendationSection(freshDarkHorse)).toBe('今日热点');
+    const tinyBump = { ...stale2, growthLabel: '较上次+1 信号' };
+    const afterTinyBump = rankForYouCandidates([tinyBump, freshDarkHorse], {
+      materials: [],
+      drafts: [],
+      publications: [],
+      entries: {},
+      settings: defaultSubscriptionSettings(),
+      mutedIds: new Set(),
+      seenCounts: { [extractCanonicalEventKey(tinyBump)]: 1 },
+    });
+    expect(afterTinyBump.items[0]?.id).toBe('fresh-hn');
   });
 });

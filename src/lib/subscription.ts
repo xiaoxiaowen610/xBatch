@@ -1,6 +1,6 @@
 import { loadAihot } from './aihot';
 import { isBenefitTitle } from './discoverClassification';
-import type { DiscoverCandidate, DiscoverRoute, DiscoverTopicTag, QuotaBucket } from './discover';
+import { isMaterialSurge, type DiscoverCandidate, type DiscoverRoute, type DiscoverTopicTag, type QuotaBucket } from './discover';
 import { plainText } from './drafts';
 import { loadGithubFeed } from './githubFeed';
 import { isBenefitExpired, normalizeMaterialUrl } from './materials';
@@ -597,7 +597,7 @@ export function rankForYouCandidates(
     return parts.join(' · ') || '初始配比精选候选';
   };
 
-  const isSurging = (cand: DiscoverCandidate) => Boolean(cand.growthLabel && /(?:↑|\+)/.test(cand.growthLabel));
+  const isSurging = (cand: DiscoverCandidate) => isMaterialSurge(cand.growthLabel);
   const seenOf = (cand: DiscoverCandidate) => ctx.seenCounts?.[extractCanonicalEventKey(cand)] ?? 0;
   const readOf = (cand: DiscoverCandidate) => Boolean(ctx.readKeys?.has(extractCanonicalEventKey(cand)));
   const hasExposureState = Boolean((ctx.readKeys && ctx.readKeys.size > 0) || (ctx.seenCounts && Object.keys(ctx.seenCounts).length > 0));

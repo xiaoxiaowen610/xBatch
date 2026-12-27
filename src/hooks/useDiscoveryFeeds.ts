@@ -160,18 +160,22 @@ export function useDiscoveryFeeds(ready: boolean, signedIn: boolean, onDiscovery
     save(READ, [...reads.current]);
   }
 
-  function recordImpressions(items: DiscoverCandidate[]) {
-    if (!items.length) return;
-    const next = { ...seenRef.current };
-    for (const item of items) {
-      const key = extractCanonicalEventKey(item);
-      next[key] = Math.min(20, (next[key] || 0) + 1);
+  function recordImpressions(items: DiscoverCandidate[], options: { commitToUi?: boolean } = {}) {
+    const { commitToUi = true } = options;
+    if (items.length > 0) {
+      const next = { ...seenRef.current };
+      for (const item of items) {
+        const key = extractCanonicalEventKey(item);
+        next[key] = Math.min(20, (next[key] || 0) + 1);
+      }
+      const entries = Object.entries(next);
+      const trimmed = entries.length > MAX_SEEN ? Object.fromEntries(entries.slice(-MAX_SEEN)) : next;
+      seenRef.current = trimmed;
+      save(SEEN, trimmed);
     }
-    const entries = Object.entries(next);
-    const trimmed = entries.length > MAX_SEEN ? Object.fromEntries(entries.slice(-MAX_SEEN)) : next;
-    seenRef.current = trimmed;
-    setSeenCounts(trimmed);
-    save(SEEN, trimmed);
+    if (commitToUi) {
+      setSeenCounts({ ...seenRef.current });
+    }
   }
 
   async function refresh(target: SubscriptionSourceId | 'all' = 'all'): Promise<{ addedCount: number; totalCount: number } | undefined> {

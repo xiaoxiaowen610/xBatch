@@ -139,6 +139,19 @@ export function DiscoverPage({
   const [useSeedView, setUseSeedView] = useState(false);
   const hydratedUnreadRef = useRef(false);
   const lastShownBatchRef = useRef<DiscoverCandidate[]>([]);
+  const silentlyRecordedKeysRef = useRef<Set<string>>(new Set());
+
+  const flushBatchImpressions = (commitToUi: boolean, items: DiscoverCandidate[] = lastShownBatchRef.current) => {
+    const unrecorded = items.filter((item) => {
+      const key = extractCanonicalEventKey(item);
+      if (silentlyRecordedKeysRef.current.has(key)) return false;
+      silentlyRecordedKeysRef.current.add(key);
+      return true;
+    });
+    if (unrecorded.length > 0 || commitToUi) {
+      recordImpressions(unrecorded, { commitToUi });
+    }
+  };
 
   useEffect(() => {
     if (!loaded || hydratedUnreadRef.current) return;
@@ -148,10 +161,24 @@ export function DiscoverPage({
     }
   }, [loaded, settings.onlyUnread]);
 
-  useEffect(() => () => {
-    if (lastShownBatchRef.current.length > 0) {
-      recordImpressions(lastShownBatchRef.current);
-    }
+  useEffect(() => {
+    const onLeave = () => {
+      if (lastShownBatchRef.current.length > 0) {
+        flushBatchImpressions(false);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') onLeave();
+    };
+    window.addEventListener('pagehide', onLeave);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', onLeave);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (lastShownBatchRef.current.length > 0) {
+        flushBatchImpressions(true);
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -186,7 +213,7 @@ export function DiscoverPage({
 
   const updateFeed = (source: Parameters<typeof refresh>[0] = 'all') => {
     if (!useSeedView && tab === '今日推荐' && lastShownBatchRef.current.length > 0) {
-      recordImpressions(lastShownBatchRef.current);
+      flushBatchImpressions(true);
     }
     if (useSeedView) selectTab('今日推荐', false);
     setUseSeedView(false);
@@ -202,10 +229,18 @@ export function DiscoverPage({
   };
 
   const livePool = useMemo(() => {
-    // Round-robin interleave active sources so rising items from HN, HF, GitHub, AIHOT, Official & RSS blend fairly
+    // Round-robin interleave with real-time rising velocity sources leading ahead of slower macro headlines
+    const priorityOrder: (typeof SOURCE_DEFS)[number]['id'][] = [
+      'hacker_news',
+      'github_projects',
+      'huggingface_trending',
+      'aihot',
+      'official_releases',
+      'official_rss',
+    ];
     const buckets: DiscoverCandidate[][] = [];
-    for (const def of SOURCE_DEFS) {
-      const st = sourceStates[def.id];
+    for (const id of priorityOrder) {
+      const st = sourceStates[id];
       if (!st.paused && st.candidates.length) {
         buckets.push(st.candidates);
       }
@@ -331,9 +366,12 @@ export function DiscoverPage({
   useEffect(() => {
     if (!useSeedView && tab === '今日推荐' && visibleCandidates.length > 0) {
       lastShownBatchRef.current = visibleCandidates;
-    } else {
-      lastShownBatchRef.current = [];
+      const timer = window.setTimeout(() => {
+        flushBatchImpressions(false, visibleCandidates);
+      }, 1200);
+      return () => window.clearTimeout(timer);
     }
+    lastShownBatchRef.current = [];
   }, [tab, useSeedView, visibleCandidates]);
 
   const sections = useMemo(() => {
@@ -565,7 +603,7 @@ export function DiscoverPage({
                     type="button"
                     className="button button-small discover-shuffle-btn"
                     onClick={() => {
-                      recordImpressions(visibleCandidates);
+                      flushBatchImpressions(true, visibleCandidates);
                       markRead(visibleCandidates);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                       onToast(`已换一批未看候选（当前池共 ${unblockedCandidates.length} 条）`);
