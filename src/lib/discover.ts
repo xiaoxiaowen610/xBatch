@@ -45,6 +45,11 @@ export interface DiscoverCandidate {
   heat?: number;
   rank?: number;
   excerpt?: string;
+  signalValue?: number;
+  signalUnit?: '信号' | '星标';
+  growthLabel?: string;
+  recommendReason?: string;
+  aggregatedCount?: number;
   artKind: 'claude_batch' | 'codex_cli' | 'video_consistency' | 'poster_prompt' | 'github' | 'x_post' | 'benefit' | 'code';
   benefit?: BenefitDetails;
   relatedSources?: { source: string; author: string; title: string; url: string }[];

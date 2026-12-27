@@ -73,6 +73,7 @@ describe('P1 发现页、灵感库与选题合并验收闭环', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: '存入灵感' }));
     await waitFor(async () => expect((await loadIdeasWorkspace()).materials).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     fireEvent.click(screen.getByRole('button', { name: '导入链接' }));
     fireEvent.change(await screen.findByLabelText('想法和链接'), {

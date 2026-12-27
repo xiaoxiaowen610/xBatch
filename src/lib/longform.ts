@@ -1,5 +1,5 @@
 import { draftTitle, plainText } from './drafts';
-import { isBenefitExpired } from './materials';
+import { extractUrlsFromText, isBenefitExpired } from './materials';
 import type { Asset, Draft, Material, Publication, Topic, TopicMaterial } from '../types';
 
 export interface TopicLongformItem {
@@ -12,7 +12,8 @@ export interface TopicLongformItem {
   authorOrChannel: string;
   questions: string;
   assetIds: string[];
-  materialId?: string;
+  materialIds: string[];
+  sourceLinks?: string[];
 }
 
 export function collectTopicLongformItems(params: {
@@ -35,6 +36,15 @@ export function collectTopicLongformItems(params: {
 
   const publishedDraftIds = new Set(publications.map((pub) => pub.draftId));
   const items: TopicLongformItem[] = [];
+  const inheritedSources = (body: string, ids: string[] = []) => {
+    const urls = new Set(extractUrlsFromText(body).urls);
+    const linked = materials.filter((mat) => ids.includes(mat.id) || urls.has(mat.url)
+      || (mat.benefit?.officialUrl && urls.has(mat.benefit.officialUrl)));
+    return {
+      materialIds: [...new Set([...ids, ...linked.map((mat) => mat.id)])],
+      sourceLinks: linked.flatMap((mat) => [mat.url, mat.benefit?.officialUrl || '']).filter(Boolean),
+    };
+  };
 
   for (const pub of publications) {
     if (pub.topic.trim().toLowerCase() !== target) continue;
@@ -49,6 +59,7 @@ export function collectTopicLongformItems(params: {
       authorOrChannel: '本人已发短帖',
       questions: '',
       assetIds: pub.assetIds,
+      ...inheritedSources(pub.body, drafts.find((draft) => draft.id === pub.draftId)?.materialIds),
     });
   }
 
@@ -66,6 +77,7 @@ export function collectTopicLongformItems(params: {
       authorOrChannel: draft.kind === 'long' ? '同题长文草稿' : '同题短帖草稿',
       questions: '',
       assetIds: draft.assetIds,
+      ...inheritedSources(draft.body, draft.materialIds),
     });
   }
 
@@ -91,7 +103,7 @@ export function collectTopicLongformItems(params: {
       authorOrChannel: mat.author || mat.source || '灵感素材',
       questions: mat.xResearch?.unansweredQuestions || '',
       assetIds: mat.assetIds,
-      materialId: mat.id,
+      materialIds: [mat.id],
     });
   }
 
@@ -127,8 +139,8 @@ export function synthesizeEmpiricalLongform(params: {
     for (const assetId of item.assetIds) {
       if (!assetIds.includes(assetId) && assetIds.length < 4) assetIds.push(assetId);
     }
-    if (item.materialId && !materialIds.includes(item.materialId)) {
-      materialIds.push(item.materialId);
+    for (const id of item.materialIds) {
+      if (!materialIds.includes(id)) materialIds.push(id);
     }
     if (item.questions.trim()) {
       questionLines.push(`- ${item.questions.trim()}（来自：${item.title}）`);
@@ -142,6 +154,14 @@ export function synthesizeEmpiricalLongform(params: {
           : `- ${item.authorOrChannel}（${item.title}）：${item.url.trim()}`;
         referenceLines.push(label);
       }
+    }
+
+    const inherited = item.body.split('\n\n参考出处\n').slice(1).join('\n').split('\n');
+    for (const line of [...inherited, ...(item.sourceLinks || []).map((url) => `- ${url}`)]) {
+      const key = (extractUrlsFromText(line).urls[0] || line.trim()).toLowerCase();
+      if (!key || seenRefs.has(key)) continue;
+      seenRefs.add(key);
+      referenceLines.push(line.trim());
     }
 
     const rawBody = stripReferenceTail(item.body);

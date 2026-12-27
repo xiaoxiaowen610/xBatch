@@ -362,6 +362,9 @@ code { padding: 2px 4px; border-radius: 4px; background: #f0f2f6; font-family: u
 .discover-art-tile.tile-x_post { background: #eef1f6; color: #1f2633; }
 .discover-art-tile.tile-github { background: #ecf1fb; color: #3159c4; }
 .discover-angle { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: 8px; background: #f2f6ff; color: #425578; font-size: 13px; line-height: 1.65; }
+.discover-reason { margin: -4px 0 10px; line-height: 1.6; }
+.subscription-source-list { display: grid; gap: 10px; }
+.subscription-source-card { padding: 12px 14px; border-radius: var(--radius-sm); background: #f8f9fc; border: 1px solid var(--line); }
 .discover-angle svg { margin-top: 3px; color: #315dca; }
 .discover-angle b { margin-right: 9px; color: #315dca; font-weight: 620; }
 .discover-controls { margin-top: 14px; }
@@ -490,6 +493,10 @@ code { padding: 2px 4px; border-radius: 4px; background: #f0f2f6; font-family: u
 
 @media (max-width: 1130px) {
   :root { --sidebar: 188px; }
+  .sidebar { padding-inline: 10px; }
+  .account-button { gap: 7px; padding-inline: 3px; }
+  .account-button .avatar { width: 30px; height: 30px; flex-basis: 30px; font-size: 11px; }
+  .account-button .save-status { font-size: 11px; gap: 4px; }
   .main { padding-inline: 24px; }
   .work-grid { grid-template-columns: minmax(0, 1fr) 280px; gap: 17px; }
   .next-post, .section-head { padding-inline: 19px; }

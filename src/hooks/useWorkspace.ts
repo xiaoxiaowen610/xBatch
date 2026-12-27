@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cloudConfigured, currentSession, fetchRemoteWorkspace, onSessionChange, pushEntry, pushOperation, sendMagicLink, signOutCloud, VersionConflict } from '../lib/cloud';
 import {
+  acknowledgeIdea,
   acknowledgePublication,
   changeEntries,
   clearWorkspace,
@@ -11,9 +12,6 @@ import {
   loadIdeasWorkspace,
   loadWorkspace,
   markAssetSynced,
-  markMaterialSynced,
-  markTopicMaterialSynced,
-  markTopicSynced,
   mergeDraftFromCloud,
   mergeMaterialFromCloud,
   mergeTopicFromCloud,
@@ -81,6 +79,14 @@ export function useWorkspace() {
   const ideasRef = useRef(ideas);
   const sessionRef = useRef(session);
   const authEpochRef = useRef(0);
+  const refreshEntries = useCallback(async () => {
+    const epoch = authEpochRef.current;
+    const raw = await getMeta(entryStore) || '{}';
+    if (epoch === authEpochRef.current && raw !== JSON.stringify(entriesRef.current)) {
+      showEntries(JSON.parse(raw) as Entries);
+    }
+    return entriesRef.current;
+  }, [showEntries]);
   const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
   const remoteVersionsRef = useRef(new Map<string, number>());
   const syncingRef = useRef(false);
@@ -176,7 +182,11 @@ export function useWorkspace() {
     const current = sessionRef.current;
     const epoch = authEpochRef.current;
     const isStale = () => authEpochRef.current !== epoch || sessionRef.current?.userId !== current?.userId;
-    if (!current || !navigator.onLine) return;
+    if (!current) {
+      await refreshEntries();
+      return;
+    }
+    if (!navigator.onLine) return;
     if (syncingRef.current) {
       syncRequestedRef.current = true;
       return;
@@ -225,25 +235,10 @@ export function useWorkspace() {
               await markAssetSynced(operation.asset.id);
               await removeOutbox(operation.operationId);
             });
-          } else if (operation.entity === 'material') {
-            if (result && typeof result === 'object' && 'deduplicatedMaterial' in result) {
-              await runGuardedWrite(epoch, () => reconcileDuplicateMaterialLocal(operation.material.id, result.deduplicatedMaterial));
-            } else {
-              await runGuardedWrite(epoch, async () => {
-                await markMaterialSynced(operation.material.id);
-                await removeOutbox(operation.operationId);
-              });
-            }
-          } else if (operation.entity === 'topic') {
-            await runGuardedWrite(epoch, async () => {
-              await markTopicSynced(operation.topic.id);
-              await removeOutbox(operation.operationId);
-            });
-          } else if (operation.entity === 'topic_material') {
-            await runGuardedWrite(epoch, async () => {
-              await markTopicMaterialSynced(operation.topicMaterial.id);
-              await removeOutbox(operation.operationId);
-            });
+          } else if (operation.entity === 'material' && result && typeof result === 'object' && 'deduplicatedMaterial' in result) {
+            await runGuardedWrite(epoch, () => reconcileDuplicateMaterialLocal(operation.material.id, result.deduplicatedMaterial, operation));
+          } else if (operation.entity === 'material' || operation.entity === 'topic' || operation.entity === 'topic_material') {
+            await runGuardedWrite(epoch, () => acknowledgeIdea(operation));
           } else if (operation.entity === 'publication' && result && typeof result === 'object' && 'intentId' in result) {
             await runGuardedWrite(epoch, () => acknowledgePublication(operation, result));
           }
@@ -267,7 +262,7 @@ export function useWorkspace() {
       let latest = await refresh(epoch);
       if (isStale()) return;
       if (!latest.conflicts.length) {
-        for (const entry of Object.values(entriesRef.current)) {
+        for (const entry of Object.values(await refreshEntries())) {
           if (isStale()) return;
           if (!dirty(entry) || entry.conflict) continue;
           const result = await pushEntry(entry);
@@ -336,7 +331,7 @@ export function useWorkspace() {
         }
       }
     }
-  }, [queueDraft, refresh, runGuardedWrite, writeEntries]);
+  }, [queueDraft, refresh, refreshEntries, runGuardedWrite, writeEntries]);
 
   useEffect(() => {
     let active = true;
@@ -424,7 +419,10 @@ export function useWorkspace() {
   useEffect(() => {
     const handleOnline = () => setOnline(true);
     const handleOffline = () => setOnline(false);
-    const handleSync = () => { if (ready) void sync().catch(() => undefined); };
+    const handleSync = (event?: Event) => {
+      if (event?.type === 'xbatch:sync' && !sessionRef.current) return;
+      if (ready) void sync().catch(() => undefined);
+    };
     const handleVisibility = () => { if (document.visibilityState === 'visible') handleSync(); };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
@@ -846,9 +844,9 @@ export function useWorkspace() {
     return draft;
   }, [refresh, scheduleQueue]);
 
-  const exportBackup = useCallback(async () => buildWorkspaceBackup(entriesRef.current), []);
+  const exportBackup = useCallback(async () => buildWorkspaceBackup(await refreshEntries()), [refreshEntries]);
 
-  const previewBackup = useCallback(async (rawText: string) => previewWorkspaceBackup(rawText, entriesRef.current), []);
+  const previewBackup = useCallback(async (rawText: string) => previewWorkspaceBackup(rawText, await refreshEntries()), [refreshEntries]);
 
   const restoreBackup = useCallback(async (backup: WorkspaceBackup, options: { copyDuplicateDrafts?: boolean } = {}) => {
     const epoch = authEpochRef.current;
@@ -868,6 +866,10 @@ export function useWorkspace() {
   }, [refresh, runGuardedWrite, showEntries]);
 
   const logout = useCallback(async () => {
+    const epoch = authEpochRef.current;
+    await writeQueueRef.current;
+    const [expectedEntries] = await Promise.all([refreshEntries(), refresh(epoch)]);
+    if (authEpochRef.current !== epoch) return;
     const pendingCount = countPendingChanges(dataRef.current, ideasRef.current);
     if (pendingCount && !window.confirm(`还有 ${pendingCount} 项修改未同步。退出会清除这些本机修改，确定继续吗？`)) return;
     authEpochRef.current += 1;
@@ -879,13 +881,17 @@ export function useWorkspace() {
     setSession(null);
     remoteVersionsRef.current.clear();
     await signOutCloud();
-    await enqueueExclusiveWrite(() => clearWorkspace());
+    if (!await enqueueExclusiveWrite(() => clearWorkspace(expectedEntries))) {
+      await Promise.all([refreshEntries(), refresh()]);
+      setError('退出期间排期或复盘已更新，已保留本机数据，请重新登录后同步。');
+      return;
+    }
     commit(emptyWorkspace, emptyIdeas);
     showEntries({});
     setMutedDiscoverIds([]);
     setLastSynced('');
     setError('');
-  }, [clearTimers, commit, countPendingChanges, enqueueExclusiveWrite, showEntries]);
+  }, [clearTimers, commit, countPendingChanges, enqueueExclusiveWrite, refresh, refreshEntries, showEntries]);
 
   const pendingCount = countPendingChanges(data, ideas);
   const saveState: SaveState = !ready ? 'loading' : syncing ? 'syncing' : error ? 'error' : session && pendingCount > 0 ? 'pending' : session ? 'synced' : 'local';

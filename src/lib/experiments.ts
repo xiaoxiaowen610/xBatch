@@ -7,6 +7,7 @@ export interface ExperimentGroupSummary {
   label: string;
   postCount: number;
   sampledCount: number;
+  maxDelayMinutes: number;
   medianViews?: number;
   medianLikes?: number;
   medianBookmarks?: number;
@@ -25,19 +26,18 @@ export function medianOf(values: (number | undefined)[]): number | undefined {
   return Number(((valid[mid - 1] + valid[mid]) / 2).toFixed(1));
 }
 
-function representativeSample(publication: Publication, entries: Entries): PostStats | undefined {
+function representativeSample(publication: Publication, entries: Entries): (PostStats & { delayMinutes: number }) | undefined {
   const entry = entries[postKey(publication.draftId)];
   if (!entry || !('samples' in entry.value) || !Array.isArray(entry.value.samples) || !entry.value.samples.length) {
     return undefined;
   }
-  const pubTime = Date.parse(publication.publishedAt);
-  const targetElapsed = 24 * 3_600_000;
-  // Prefer sample closest to 24h after publication for fair window comparison; fall back to latest sample
-  return [...entry.value.samples].sort((a, b) => {
-    const diffA = Math.abs((Date.parse(a.measured) - pubTime) - targetElapsed);
-    const diffB = Math.abs((Date.parse(b.measured) - pubTime) - targetElapsed);
-    return diffA - diffB;
-  })[0];
+  const start = Date.parse(publication.publishedAt) + 24 * 3_600_000;
+  const end = Math.min(Date.now(), start + 2 * 3_600_000);
+  const sample = entry.value.samples.filter((item) => {
+    const measured = Date.parse(item.measured);
+    return measured >= start && measured <= end;
+  }).sort((a, b) => Date.parse(a.measured) - Date.parse(b.measured))[0];
+  if (sample) return { ...sample, delayMinutes: Math.ceil((Date.parse(sample.measured) - start) / 60_000) };
 }
 
 function buildGroupRow(
@@ -47,7 +47,7 @@ function buildGroupRow(
   posts: Publication[],
   entries: Entries,
 ): ExperimentGroupSummary {
-  const samples = posts.map((post) => representativeSample(post, entries)).filter((s): s is PostStats => Boolean(s));
+  const samples = posts.map((post) => representativeSample(post, entries)).filter((s) => s !== undefined);
   const medianViews = medianOf(samples.map((s) => s.views));
   const medianLikes = medianOf(samples.map((s) => s.likes));
   const medianBookmarks = medianOf(samples.map((s) => s.bookmarks));
@@ -73,6 +73,7 @@ function buildGroupRow(
     label,
     postCount: posts.length,
     sampledCount: samples.length,
+    maxDelayMinutes: Math.max(0, ...samples.map((s) => s.delayMinutes)),
     medianViews,
     medianLikes,
     medianBookmarks,

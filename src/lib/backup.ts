@@ -12,6 +12,8 @@ import {
 import { draftTitle, newDraft, postIdFromUrl, validatePostUrl } from './drafts';
 import { normalizeMaterialUrl } from './materials';
 import { localEntry, validValue, type Entries, type EntryValue } from './routine';
+import { loadPersonalSkillConfig, parsePersonalSkillConfig, savePersonalSkillConfig, type PersonalSkillConfig } from './personalSkill';
+import { listDraftVersions, MAX_VERSIONS_PER_DRAFT, restoreDraftVersions, type DraftVersionSnapshot } from './versions';
 import type {
   Asset,
   Draft,
@@ -42,9 +44,11 @@ export interface WorkspaceBackup {
   materials: Omit<Material, 'synced'>[];
   topicMaterials: Omit<TopicMaterial, 'synced'>[];
   drafts: Draft[];
+  draftVersions?: DraftVersionSnapshot[];
   publications: Omit<Publication, 'synced'>[];
   assets: SerializedAsset[];
   entries: Record<string, EntryValue>;
+  personalSkill?: PersonalSkillConfig;
 }
 
 export interface BackupDuplicateItem {
@@ -79,6 +83,7 @@ export interface RestoreResult {
   restoredTopics: number;
   restoredMaterials: number;
   restoredDrafts: number;
+  restoredVersions?: number;
   restoredPublications: number;
   restoredAssets: number;
   restoredEntries: number;
@@ -128,18 +133,41 @@ export function base64ToBlob(base64: string, mimeType: string): Blob {
   return new Blob([bytes], { type: mimeType });
 }
 
-export async function buildWorkspaceBackup(currentEntries: Entries): Promise<WorkspaceBackup> {
-  const [workspace, ideas] = await Promise.all([loadWorkspace(), loadIdeasWorkspace()]);
+function checkImageReferences(
+  data: Pick<WorkspaceBackup, 'drafts' | 'draftVersions' | 'publications' | 'materials'>,
+  available: Set<string>,
+) {
   const referencedAssets = new Set<string>();
-  for (const draft of workspace.drafts) {
-    for (const id of draft.assetIds) referencedAssets.add(id);
+  const missing = new Set<string>();
+  const affected = new Set<string>();
+  for (const item of [...data.drafts, ...data.publications, ...data.materials, ...(data.draftVersions ?? [])]) {
+    if (!Array.isArray(item.assetIds)) throw new Error('备份中的配图引用无效。');
+    for (const id of item.assetIds) {
+      if (typeof id !== 'string' || !id) throw new Error('备份中的配图引用无效。');
+      referencedAssets.add(id);
+      if (!available.has(id)) {
+        missing.add(id);
+        affected.add(('label' in item && item.label) || item.title || item.id);
+      }
+    }
   }
-  for (const pub of workspace.publications) {
-    for (const id of pub.assetIds) referencedAssets.add(id);
+  if (missing.size) {
+    throw new Error(`缺少 ${missing.size} 张配图（${[...affected].slice(0, 3).join('、')}）。请先补齐图片后重新导出完整备份。`);
   }
-  for (const mat of ideas.materials) {
-    for (const id of mat.assetIds) referencedAssets.add(id);
-  }
+  return referencedAssets;
+}
+
+export async function buildWorkspaceBackup(currentEntries: Entries): Promise<WorkspaceBackup> {
+  const [workspace, ideas, personalSkill] = await Promise.all([
+    loadWorkspace(),
+    loadIdeasWorkspace(),
+    loadPersonalSkillConfig(),
+  ]);
+  const draftVersions = (await Promise.all(workspace.drafts.map((draft) => listDraftVersions(draft.id)))).flat();
+  const referencedAssets = checkImageReferences(
+    { drafts: workspace.drafts, publications: workspace.publications, materials: ideas.materials, draftVersions },
+    new Set(workspace.assets.filter((asset) => asset.blob?.size > 0).map((asset) => asset.id)),
+  );
 
   const assetsToExport = workspace.assets.filter((asset) => referencedAssets.has(asset.id));
   const serializedAssets: SerializedAsset[] = await Promise.all(
@@ -169,9 +197,13 @@ export async function buildWorkspaceBackup(currentEntries: Entries): Promise<Wor
     materials: ideas.materials.map(({ synced: _s, ...material }) => material),
     topicMaterials: ideas.topicMaterials.map(({ synced: _s, ...rel }) => rel),
     drafts: workspace.drafts.map((draft) => ({ ...draft })),
+    draftVersions,
     publications: workspace.publications.map(({ synced: _s, ...pub }) => pub),
     assets: serializedAssets,
     entries: exportedEntries,
+    ...(personalSkill.rules.length || personalSkill.bannedPhrases.length || personalSkill.referenceWorks
+      ? { personalSkill }
+      : {}),
   };
 }
 
@@ -180,6 +212,38 @@ function assertRecord(value: unknown, label: string): Record<string, unknown> {
     throw new Error(`备份文件格式无效：${label}不是有效对象。`);
   }
   return value as Record<string, unknown>;
+}
+
+function checkBackupContent(backup: WorkspaceBackup) {
+  const { draftVersions = [] } = backup;
+  if (!Array.isArray(draftVersions)) throw new Error('备份文件中的历史版本列表无效。');
+  const draftIds = new Set(backup.drafts.map((draft) => draft.id));
+  const byDraft = new Map<string, DraftVersionSnapshot[]>();
+  for (const version of draftVersions) {
+    const row = assertRecord(version, '历史版本');
+    if (
+      !draftIds.has(version.draftId)
+      || !['id', 'label', 'title', 'body', 'topic', 'createdAt'].every((key) => typeof row[key] === 'string')
+      || !version.id || !Number.isFinite(Date.parse(version.createdAt))
+      || !['short', 'long'].includes(version.kind)
+    ) throw new Error('备份中的历史版本格式无效，或找不到对应草稿。');
+    const records = byDraft.get(version.draftId) ?? [];
+    if (records.length >= MAX_VERSIONS_PER_DRAFT || records.some((record) => record.id === version.id)) {
+      throw new Error('备份中同一草稿的历史版本重复或超出上限。');
+    }
+    records.push(version);
+    byDraft.set(version.draftId, records);
+  }
+  const images = new Set<string>();
+  for (const image of backup.assets) {
+    const encoded = image.dataBase64.trim();
+    if (images.has(image.id) || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+      throw new Error('备份中的图片附件重复或数据损坏。');
+    }
+    images.add(image.id);
+  }
+  checkImageReferences(backup, images);
+  return byDraft;
 }
 
 export function validateBackupJson(rawText: string): WorkspaceBackup {
@@ -279,10 +343,12 @@ export function validateBackupJson(rawText: string): WorkspaceBackup {
     validatedEntries[key] = value;
   }
 
-  return {
+  const backup = {
     ...(root as unknown as WorkspaceBackup),
     entries: validatedEntries,
   };
+  checkBackupContent(backup);
+  return backup;
 }
 
 export async function previewWorkspaceBackup(rawText: string, currentEntries: Entries): Promise<BackupPreview> {
@@ -388,11 +454,13 @@ export async function restoreWorkspaceBackup(
   options: { copyDuplicateDrafts?: boolean; queueForCloud?: boolean } = {},
 ): Promise<RestoreResult> {
   const { copyDuplicateDrafts = false, queueForCloud = false } = options;
+  const versions = checkBackupContent(backup);
   const [workspace, ideas] = await Promise.all([loadWorkspace(), loadIdeasWorkspace()]);
 
   let restoredTopics = 0;
   let restoredMaterials = 0;
   let restoredDrafts = 0;
+  let restoredVersions = 0;
   let restoredPublications = 0;
   let restoredAssets = 0;
   let restoredEntries = 0;
@@ -418,6 +486,7 @@ export async function restoreWorkspaceBackup(
     }
     const topic: Topic = {
       ...rawTopic,
+      restored: true,
       title: rawTopic.title.trim(),
       summary: rawTopic.summary || '',
       ...(queueForCloud ? { synced: false } : {}),
@@ -474,8 +543,8 @@ export async function restoreWorkspaceBackup(
     }
     const material: Material = {
       ...rawMaterial,
+      restored: true,
       normalizedUrl,
-      assetIds: rawMaterial.assetIds.filter((id) => existingAssetIds.has(id)),
       ...(queueForCloud ? { synced: false } : {}),
     };
     await saveMaterialLocal(material, [], queueForCloud);
@@ -495,6 +564,7 @@ export async function restoreWorkspaceBackup(
     if (existingRelationIds.has(id)) continue;
     const rel: TopicMaterial = {
       ...rawRel,
+      restored: true,
       id,
       topicId: mappedTopicId,
       materialId: mappedMaterialId,
@@ -510,10 +580,12 @@ export async function restoreWorkspaceBackup(
     const mappedMaterialIds = rawDraft.materialIds
       ? [...new Set(rawDraft.materialIds.map((id) => materialIdMap.get(id) || id))]
       : undefined;
-    const validAssetIds = rawDraft.assetIds.filter((id) => existingAssetIds.has(id));
+    const history = versions.get(rawDraft.id) ?? [];
 
     if (existing) {
-      if (copyDuplicateDrafts && (existing.body !== rawDraft.body || existing.title !== rawDraft.title)) {
+      const localHistory = copyDuplicateDrafts && history.length ? await listDraftVersions(existing.id) : [];
+      const newHistory = history.some((item) => !localHistory.some((local) => local.id === item.id));
+      if (copyDuplicateDrafts && (existing.body !== rawDraft.body || existing.title !== rawDraft.title || newHistory)) {
         const copy: Draft = {
           ...newDraft(),
           title: `${draftTitle(rawDraft)}（恢复副本）`,
@@ -521,12 +593,14 @@ export async function restoreWorkspaceBackup(
           topic: rawDraft.topic,
           kind: rawDraft.kind,
           status: 'draft',
-          assetIds: validAssetIds,
+          assetIds: rawDraft.assetIds,
           ...(mappedMaterialIds?.length ? { materialIds: mappedMaterialIds } : {}),
         };
         await saveDraftLocal(copy, []);
+        restoredVersions += await restoreDraftVersions(copy.id, history);
         restoredDrafts += 1;
       } else {
+        restoredVersions += await restoreDraftVersions(existing.id, history);
         skippedDuplicates += 1;
       }
       continue;
@@ -534,13 +608,13 @@ export async function restoreWorkspaceBackup(
 
     const restored: Draft = {
       ...rawDraft,
-      assetIds: validAssetIds,
       ...(mappedMaterialIds?.length ? { materialIds: mappedMaterialIds } : {}),
       version: 0,
       localRevision: 1,
       queuedRevision: 0,
     };
     await saveDraftLocal(restored, []);
+    restoredVersions += await restoreDraftVersions(restored.id, history);
     existingDraftsById.set(restored.id, restored);
     restoredDrafts += 1;
   }
@@ -571,7 +645,7 @@ export async function restoreWorkspaceBackup(
         topic: rawPub.topic,
         kind: rawPub.kind,
         status: 'ready',
-        assetIds: rawPub.assetIds.filter((id) => existingAssetIds.has(id)),
+        assetIds: rawPub.assetIds,
         createdAt: rawPub.createdAt,
         updatedAt: rawPub.publishedAt,
       };
@@ -581,7 +655,6 @@ export async function restoreWorkspaceBackup(
     const pub: Publication = {
       ...rawPub,
       channel: 'x',
-      assetIds: rawPub.assetIds.filter((id) => existingAssetIds.has(id)),
       ...(queueForCloud ? { synced: false } : {}),
     };
     const op: SyncOperation | undefined = queueForCloud
@@ -610,10 +683,30 @@ export async function restoreWorkspaceBackup(
     });
   }
 
+  if (backup.personalSkill) {
+    const incomingSkill = parsePersonalSkillConfig(JSON.stringify(backup.personalSkill));
+    const currentSkill = await loadPersonalSkillConfig();
+    const existingRuleIds = new Set(currentSkill.rules.map((r) => r.id));
+    const mergedRules = [
+      ...currentSkill.rules,
+      ...incomingSkill.rules.filter((r) => !existingRuleIds.has(r.id)),
+    ];
+    const mergedBanned = [...new Set([...currentSkill.bannedPhrases, ...incomingSkill.bannedPhrases])];
+    const mergedPreferred = [...new Set([...currentSkill.preferredTerms, ...incomingSkill.preferredTerms])];
+    await savePersonalSkillConfig({
+      ...currentSkill,
+      bannedPhrases: mergedBanned,
+      preferredTerms: mergedPreferred,
+      referenceWorks: currentSkill.referenceWorks || incomingSkill.referenceWorks,
+      rules: mergedRules,
+    });
+  }
+
   return {
     restoredTopics,
     restoredMaterials,
     restoredDrafts,
+    ...(restoredVersions ? { restoredVersions } : {}),
     restoredPublications,
     restoredAssets,
     restoredEntries,

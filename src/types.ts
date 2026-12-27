@@ -106,6 +106,7 @@ export interface Material {
   updatedAt: string;
   deletedAt?: string;
   synced?: boolean;
+  restored?: boolean;
 }
 
 export interface Topic {
@@ -116,6 +117,7 @@ export interface Topic {
   updatedAt: string;
   deletedAt?: string;
   synced?: boolean;
+  restored?: boolean;
 }
 
 export interface TopicMaterial {
@@ -129,6 +131,7 @@ export interface TopicMaterial {
   updatedAt: string;
   deletedAt?: string;
   synced?: boolean;
+  restored?: boolean;
 }
 
 export interface MaterialOperation {

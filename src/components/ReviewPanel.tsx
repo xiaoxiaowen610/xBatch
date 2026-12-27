@@ -126,7 +126,7 @@ export function ReviewPanel({ entries, day, plan, publications, onPick, onStartE
             <thead>
               <tr>
                 <th>分组</th>
-                <th>样本（已录指标）</th>
+                <th>主帖总数 / 24 小时样本</th>
                 <th>曝光 / 点赞 / 收藏 / 回复中位数</th>
                 <th>复盘判断与下一步</th>
               </tr>
@@ -138,7 +138,10 @@ export function ReviewPanel({ entries, day, plan, publications, onPick, onStartE
                     <span className="muted tiny">{row.dimension}</span>
                     <div>{row.label}</div>
                   </th>
-                  <td>{row.postCount} 条（{row.sampledCount} 条已采）</td>
+                  <td>
+                    {row.postCount} 条 / {row.sampledCount} 条
+                    {row.maxDelayMinutes > 0 && <div className="muted tiny">最晚补录 +{row.maxDelayMinutes} 分钟</div>}
+                  </td>
                   <td>
                     {[
                       `曝光 ${row.medianViews ?? '未录'}`,
@@ -166,7 +169,7 @@ export function ReviewPanel({ entries, day, plan, publications, onPick, onStartE
           </table>
         </div>
         <p className="muted tiny" style={{ marginTop: 10 }}>
-          优先选取接近发布后 24 小时的快照计算中位数；未录入字段留空不计零，账号周期净增粉不直接归因到单帖。
+          只取发出后 24～26 小时内的第一条快照，补录延迟从第 24 小时算起。缺失指标留空，账号净增粉不归因到单帖。
         </p>
       </section>
     )}

@@ -104,6 +104,8 @@ export function mapAihotFeed(feed: Awaited<ReturnType<typeof readPublic>>, now =
               : '找出报道中的原始声明，区分已确认事实和仍需验证的说法。',
       rank: ranked ? item.rank : undefined,
       heat: ranked && Number.isFinite(item.signalCount) ? item.signalCount : undefined,
+      signalValue: Number.isFinite(item.signalCount) ? Number(item.signalCount) : undefined,
+      signalUnit: Number.isFinite(item.signalCount) ? '信号' : undefined,
       relatedSources: [
         ...(canonical ? [{ source: clean(item.attribution?.name) || 'AIHOT', author, title: '收录页', url: canonical }] : []),
         ...(story ? [{ source: 'AIHOT', author, title: '事件时间线', url: story }] : []),

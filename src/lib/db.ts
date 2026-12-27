@@ -104,6 +104,7 @@ export async function loadIdeasWorkspace(): Promise<IdeasWorkspaceData> {
 export async function saveMaterialLocal(material: Material, additions: Asset[] = [], queueForCloud = false) {
   const database = await db();
   const transaction = database.transaction(['materials', 'assets', 'outbox'], 'readwrite');
+  if ((await transaction.objectStore('materials').get(material.id))?.restored) material = { ...material, restored: true };
   await transaction.objectStore('materials').put(material);
   await Promise.all(additions.map((asset) => transaction.objectStore('assets').put(asset)));
   if (queueForCloud) {
@@ -133,6 +134,7 @@ export async function saveMaterialLocal(material: Material, additions: Asset[] =
 export async function saveTopicLocal(topic: Topic, queueForCloud = false) {
   const database = await db();
   const transaction = database.transaction(['topics', 'outbox'], 'readwrite');
+  if ((await transaction.objectStore('topics').get(topic.id))?.restored) topic = { ...topic, restored: true };
   await transaction.objectStore('topics').put(topic);
   if (queueForCloud) {
     const operations = await transaction.objectStore('outbox').getAll();
@@ -150,6 +152,7 @@ export async function saveTopicLocal(topic: Topic, queueForCloud = false) {
 export async function saveTopicMaterialLocal(relation: TopicMaterial, queueForCloud = false) {
   const database = await db();
   const transaction = database.transaction(['topicMaterials', 'outbox'], 'readwrite');
+  if ((await transaction.objectStore('topicMaterials').get(relation.id))?.restored) relation = { ...relation, restored: true };
   await transaction.objectStore('topicMaterials').put(relation);
   if (queueForCloud) {
     const operations = await transaction.objectStore('outbox').getAll();
@@ -164,22 +167,22 @@ export async function saveTopicMaterialLocal(relation: TopicMaterial, queueForCl
   await transaction.done;
 }
 
-export async function markMaterialSynced(id: string) {
+export async function acknowledgeIdea(operation: Extract<SyncOperation, { entity: 'material' | 'topic' | 'topic_material' }>) {
   const database = await db();
-  const item = await database.get('materials', id);
-  if (item) await database.put('materials', { ...item, synced: true });
-}
-
-export async function markTopicSynced(id: string) {
-  const database = await db();
-  const item = await database.get('topics', id);
-  if (item) await database.put('topics', { ...item, synced: true });
-}
-
-export async function markTopicMaterialSynced(id: string) {
-  const database = await db();
-  const item = await database.get('topicMaterials', id);
-  if (item) await database.put('topicMaterials', { ...item, synced: true });
+  const transaction = database.transaction(['materials', 'topics', 'topicMaterials', 'outbox'], 'readwrite');
+  const outbox = transaction.objectStore('outbox');
+  // 连续修改复用操作 ID，甚至可能落在同一毫秒。只确认实际发出的快照。
+  const queued = await outbox.get(operation.operationId);
+  if (JSON.stringify(queued) === JSON.stringify(operation)) {
+    const store = transaction.objectStore(operation.entity === 'material' ? 'materials' : operation.entity === 'topic' ? 'topics' : 'topicMaterials');
+    const sent = operation.entity === 'material' ? operation.material : operation.entity === 'topic' ? operation.topic : operation.topicMaterial;
+    const current = await store.get(sent.id);
+    if (current && JSON.stringify(current) === JSON.stringify(sent)) {
+      await store.put({ ...current, synced: true, restored: false });
+    }
+    await outbox.delete(operation.operationId);
+  }
+  await transaction.done;
 }
 
 export async function mergeMaterialFromCloud(remote: Material) {
@@ -327,10 +330,31 @@ export async function queuePendingAssetsLocal() {
   await transaction.done;
 }
 
-export async function reconcileDuplicateMaterialLocal(localId: string, canonicalRemote: Material) {
+export async function reconcileDuplicateMaterialLocal(localId: string, canonicalRemote: Material, sent?: Extract<SyncOperation, { entity: 'material' }>) {
   const database = await db();
   const transaction = database.transaction(['materials', 'drafts', 'topicMaterials', 'assets', 'outbox'], 'readwrite');
+  if (sent && JSON.stringify(await transaction.objectStore('outbox').get(sent.operationId)) !== JSON.stringify(sent)) {
+    await transaction.done;
+    return;
+  }
+  const local = await transaction.objectStore('materials').get(localId);
+  if (local?.restored && !local.deletedAt) {
+    // JSONB 返回的字段顺序可能不同，只比较用户可见内容。
+    const content = (m: Material) => JSON.stringify([
+      m.title, m.body, m.url, m.source, m.author, m.category, m.topicTag, m.assetIds, Boolean(m.deletedAt),
+      Object.entries(m.benefit || {}).sort(), Object.entries(m.xResearch || {}).sort(),
+    ]);
+    if (content(local) !== content(canonicalRemote)) {
+      const { restored: _restored, discoverId: _discoverId, ...note } = local;
+      await transaction.objectStore('materials').put({
+        ...note, id: crypto.randomUUID(), title: note.title + '（恢复副本）',
+        body: [note.body, note.url].filter(Boolean).join('\n\n'), url: '', normalizedUrl: '',
+        updatedAt: new Date().toISOString(), synced: false,
+      });
+    }
+  }
   await transaction.objectStore('materials').put({ ...canonicalRemote, synced: true });
+  if (sent) await transaction.objectStore('outbox').delete(sent.operationId);
   if (localId !== canonicalRemote.id) {
     await transaction.objectStore('materials').delete(localId);
     const [drafts, relations, assets, operations] = await Promise.all([
@@ -617,10 +641,18 @@ export async function deleteMeta(key: string) {
   await database.delete('meta', key);
 }
 
-export async function clearWorkspace() {
+export async function clearWorkspace(expectedEntries?: Entries) {
   const database = await db();
   const stores = ['drafts', 'assets', 'publications', 'materials', 'topics', 'topicMaterials', 'outbox', 'conflicts', 'meta'] as const;
   const transaction = database.transaction(stores, 'readwrite');
+  if (expectedEntries) {
+    const row = await transaction.objectStore('meta').get(entryStore);
+    if ((row?.value || '{}') !== JSON.stringify(expectedEntries)) {
+      await transaction.done;
+      return false;
+    }
+  }
   await Promise.all(stores.map((store) => transaction.objectStore(store).clear()));
   await transaction.done;
+  return true;
 }

@@ -20,6 +20,7 @@ import {
 import { AssetImage } from '../components/AssetImage';
 import { PageHeader } from '../components/PageHeader';
 import { XLogo } from '../components/XLogo';
+import { draftTitle } from '../lib/drafts';
 import { formatDateTime } from '../lib/format';
 import { benefitStatusLabel, getBenefitStatus, TOPIC_SECTIONS } from '../lib/materials';
 import type { Asset, Draft, Material, MaterialCategory, Publication, Topic, TopicMaterial } from '../types';
@@ -442,6 +443,13 @@ export function IdeasPage({
                       title="删除这条素材"
                       aria-label={`删除 ${material.title}`}
                       onClick={() => {
+                        const affected = drafts.filter((draft) => draft.materialIds?.includes(material.id)
+                          && !publications.some((pub) => pub.draftId === draft.id));
+                        if (affected.length) {
+                          const titles = affected.slice(0, 3).map((draft) => `「${draftTitle(draft)}」`).join('、');
+                          onToast(`${titles}${affected.length > 3 ? '等' : ''}共 ${affected.length} 篇未发稿仍在引用，已保留该素材。`);
+                          return;
+                        }
                         void onDeleteMaterial(material.id).then(() => {
                           setSelectedIds((curr) => curr.filter((id) => id !== material.id));
                           onToast('素材已移除');

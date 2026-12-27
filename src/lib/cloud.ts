@@ -280,7 +280,7 @@ async function pushAsset(session: SessionInfo, asset: Asset) {
 
 async function pushMaterial(session: SessionInfo, operation: MaterialOperation) {
   const { material } = operation;
-  const { error } = await supabase!.from('materials').upsert({
+  const write = supabase!.from('materials').upsert({
     id: material.id,
     owner_id: session.userId,
     discover_id: material.discoverId || '',
@@ -298,7 +298,15 @@ async function pushMaterial(session: SessionInfo, operation: MaterialOperation) 
     created_at: material.createdAt,
     updated_at: material.updatedAt,
     deleted_at: material.deletedAt || null,
-  }, { onConflict: 'id' });
+  }, { onConflict: 'id', ignoreDuplicates: material.restored === true });
+  // Restores may precede the first sign-in. Never upsert over an existing cloud note.
+  const { data: inserted, error } = await (material.restored ? write.select('id') : write);
+  if (material.restored && !error && !inserted?.length) {
+    const { data, error: readError } = await supabase!.from('materials').select('*')
+      .eq('owner_id', session.userId).eq('id', material.id).maybeSingle();
+    if (readError || !data) throw new Error('恢复素材与云端记录冲突，已保留本机版本，请重试');
+    return { deduplicatedMaterial: fromMaterialRow(data as MaterialRow) };
+  }
   if (error) {
     const isUrlDuplicate = material.normalizedUrl
       && !material.deletedAt
@@ -329,7 +337,7 @@ async function pushTopic(session: SessionInfo, operation: TopicOperation) {
     created_at: topic.createdAt,
     updated_at: topic.updatedAt,
     deleted_at: topic.deletedAt || null,
-  }, { onConflict: 'id' });
+  }, { onConflict: 'id', ignoreDuplicates: topic.restored === true });
   if (error) throw error;
 }
 
@@ -346,7 +354,7 @@ async function pushTopicMaterial(session: SessionInfo, operation: TopicMaterialO
     created_at: topicMaterial.createdAt,
     updated_at: topicMaterial.updatedAt,
     deleted_at: topicMaterial.deletedAt || null,
-  }, { onConflict: 'id' });
+  }, { onConflict: 'id', ignoreDuplicates: topicMaterial.restored === true });
   if (error) throw error;
 }
 

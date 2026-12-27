@@ -62,7 +62,7 @@ export function Shell({ children, page, ideaCount = 0, queueCount, recordCount, 
       <button className="new-draft-button" onClick={onNew}><Plus size={17} /><span>新建创作</span></button>
       <span className="side-caption">工作空间</span>
       <nav aria-label="主导航">{navigation.map((item) => navLink(item))}</nav>
-      <div className="sidebar-note"><span className="eyebrow">首版闭环 · P0–P4</span><p>热点挑题，随手存灵感。<br />电脑备稿，手机通勤发布。</p></div>
+      <div className="sidebar-note"><span className="eyebrow">二八核心闭环 · P0–P5 / P10</span><p>多源挑题，随手存灵感。<br />个人规则审稿，通勤发布。</p></div>
       <div className="sidebar-footer"><button className="account-button" onClick={onAccount}><span className="avatar">{session?.email?.slice(0, 1).toUpperCase() || 'XB'}</span><span className="account-copy"><strong>{session?.email || '私人工作区'}</strong><SaveStatus state={saveState} online={online} /></span><Settings size={16} /></button></div>
     </aside>
     <header className="phone-header"><a className="brand" href="#today" onClick={(event) => { event.preventDefault(); onNavigate('today'); }}><Logo /><strong>X Batch</strong></a><div className="row"><SaveStatus state={saveState} online={online} compact />{onQuickCapture && <button className="icon-button" onClick={onQuickCapture} aria-label="快速记录灵感" title="快速记录灵感"><Zap size={18} /></button>}<button className="icon-button" onClick={onAccount} aria-label="账号与同步设置"><Settings size={19} /></button></div></header>

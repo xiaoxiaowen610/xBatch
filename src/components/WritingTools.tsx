@@ -1,8 +1,22 @@
-import { useState } from 'react';
-import { Check, Copy, Download, FilePenLine, GitCompareArrows, History } from 'lucide-react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { AlertTriangle, BookMarked, Check, Copy, Download, FilePenLine, GitCompareArrows, History, ShieldCheck, Sparkles, Trash2, Upload } from 'lucide-react';
 import { draftTitle } from '../lib/drafts';
+import {
+  defaultPersonalSkillConfig,
+  loadPersonalSkillConfig,
+  previewImportedSkillMarkdown,
+  recordRuleOutcomes,
+  runPersonalSkillChecks,
+  savePersonalSkillConfig,
+  SKILL_STAGES,
+  type ImportedSkillPreview,
+  type PersonalSkillConfig,
+  type PersonalTextRule,
+  type RuleScope,
+  type SkillCheckStage,
+} from '../lib/personalSkill';
 import { saveDraftVersion } from '../lib/versions';
-import { angles, buildAngle, buildTemplate, checkDraft, templates } from '../lib/writing';
+import { angles, buildAngle, buildTemplate, templates } from '../lib/writing';
 import type { Draft, Material } from '../types';
 import { Modal } from './Modal';
 import '../writing.css';
@@ -20,9 +34,19 @@ interface WritingToolsProps {
 }
 
 export function WritingTools({ draft, materials, recent, getSelection, onDerive, onChange, onMarkdown, onOpenVersions, onExportBlogMd }: WritingToolsProps) {
-  const [tool, setTool] = useState<'模板起稿' | '拆成短帖' | '发布前检查'>();
+  const [tool, setTool] = useState<'模板起稿' | '拆成短帖' | '发布前检查' | '个人 Skill 与错题本'>();
   const [selection, setSelection] = useState('');
+  const [skillConfig, setSkillConfig] = useState<PersonalSkillConfig>(defaultPersonalSkillConfig);
   const close = () => setTool(undefined);
+
+  useEffect(() => {
+    void loadPersonalSkillConfig().then(setSkillConfig);
+  }, []);
+
+  const updateSkillConfig = (next: PersonalSkillConfig) => {
+    setSkillConfig(next);
+    void savePersonalSkillConfig(next);
+  };
 
   return <>
     <div className="writing-tools">
@@ -31,11 +55,14 @@ export function WritingTools({ draft, materials, recent, getSelection, onDerive,
         <GitCompareArrows size={15} />拆成短帖
       </button>}
       <button onClick={() => setTool('发布前检查')}><Check size={15} />发布前检查</button>
+      <button onClick={() => { setSelection(getSelection()); setTool('个人 Skill 与错题本'); }}>
+        <BookMarked size={15} />个人规则
+      </button>
       {onOpenVersions && <button onClick={onOpenVersions}><History size={15} />版本对比</button>}
       {onExportBlogMd && <button disabled={!draft.body.trim()} onClick={onExportBlogMd}><Download size={15} />导出 .md</button>}
       <button disabled={!draft.body.trim()} onClick={onMarkdown}><Copy size={15} />复制 Markdown</button>
     </div>
-    {tool && <Modal title={tool} onClose={close}>
+    {tool && <Modal title={tool} onClose={close} wide={tool === '个人 Skill 与错题本'}>
       {tool === '模板起稿' && <TemplateForm draft={draft} onInsert={(block) => {
         if (draft.body.trim()) void saveDraftVersion(draft, '插入模板前');
         const refs = draft.body.indexOf('\n\n参考出处\n');
@@ -44,13 +71,37 @@ export function WritingTools({ draft, materials, recent, getSelection, onDerive,
         close();
       }} />}
       {tool === '拆成短帖' && onDerive && <DeriveForm draft={draft} selection={selection} onCreate={onDerive} />}
-      {tool === '发布前检查' && <ReviewForm draft={draft} materials={materials} recent={recent} onFinish={(body) => {
-        if (body !== draft.body) {
-          void saveDraftVersion(draft, '应用检查修改前');
-          onChange(body);
-        }
-        close();
-      }} />}
+      {tool === '发布前检查' && (
+        <ReviewForm
+          draft={draft}
+          materials={materials}
+          recent={recent}
+          skillConfig={skillConfig}
+          onRecordOutcomes={(issues, choices) => {
+            const updated = recordRuleOutcomes(skillConfig, issues, choices);
+            if (updated !== skillConfig) updateSkillConfig(updated);
+          }}
+          onOpenSkillSettings={() => {
+            setSelection(getSelection());
+            setTool('个人 Skill 与错题本');
+          }}
+          onFinish={(body) => {
+            if (body !== draft.body) {
+              void saveDraftVersion(draft, '应用检查修改前');
+              onChange(body);
+            }
+            close();
+          }}
+        />
+      )}
+      {tool === '个人 Skill 与错题本' && (
+        <PersonalSkillForm
+          selection={selection}
+          config={skillConfig}
+          onChangeConfig={updateSkillConfig}
+          onClose={close}
+        />
+      )}
     </Modal>}
   </>;
 }
@@ -117,8 +168,24 @@ function DeriveForm({ draft, selection, onCreate }: { draft: Draft; selection: s
   </>;
 }
 
-function ReviewForm({ draft, materials, recent, onFinish }: Pick<WritingToolsProps, 'draft' | 'materials' | 'recent'> & { onFinish: (body: string) => void }) {
-  const [snapshot] = useState(() => ({ body: draft.body, issues: checkDraft(draft, materials, recent) }));
+function ReviewForm({
+  draft,
+  materials,
+  recent,
+  skillConfig,
+  onRecordOutcomes,
+  onOpenSkillSettings,
+  onFinish,
+}: Pick<WritingToolsProps, 'draft' | 'materials' | 'recent'> & {
+  skillConfig: PersonalSkillConfig;
+  onRecordOutcomes: (issues: ReturnType<typeof runPersonalSkillChecks>, choices: Record<number, 'accept' | 'ignore' | undefined>) => void;
+  onOpenSkillSettings: () => void;
+  onFinish: (body: string) => void;
+}) {
+  const [snapshot] = useState(() => ({
+    body: draft.body,
+    issues: runPersonalSkillChecks(draft, materials, recent, skillConfig),
+  }));
   const [choices, setChoices] = useState<Record<number, 'accept' | 'ignore' | undefined>>({});
   const [edits, setEdits] = useState<Record<number, string>>({});
   if (draft.body !== snapshot.body) return <p role="alert">正文已更新，请关闭后重新检查。</p>;
@@ -130,10 +197,20 @@ function ReviewForm({ draft, materials, recent, onFinish }: Pick<WritingToolsPro
     body = original ? body.replace(original, () => change) : `${body}\n\n${change}`;
   });
 
+  const activeStages = draft.kind === 'long' ? skillConfig.longStages : skillConfig.shortStages;
+  const stageLabels = SKILL_STAGES.filter((s) => activeStages.includes(s.id)).map((s) => s.label).join(' → ');
+
   return <>
-    <p className="modal-intro">本机规则检查 · 不上传正文。{snapshot.issues.length ? '逐项确认后再写回，关闭窗口保留原稿。' : '未发现明显问题，事实与署名仍需自行确认。'}</p>
+    <div className="between wrap-row" style={{ marginBottom: 10 }}>
+      <p className="modal-intro" style={{ marginBottom: 0 }}>
+        本机规则检查（{stageLabels || '未启用阶段'}）· 不上传正文。{snapshot.issues.length ? '逐项确认后再写回，关闭窗口保留原稿。' : '未发现明显问题，事实与署名仍需自行确认。'}
+      </p>
+      <button type="button" className="text-button tiny" onClick={onOpenSkillSettings}>
+        配置个人规则
+      </button>
+    </div>
     {snapshot.issues.map(({ label, original, reason, replacement }, index) => (
-      <section className="writing-review" key={label}>
+      <section className="writing-review" key={`${label}-${index}`}>
         <strong>{label}</strong>
         <p>{reason}</p>
         {original && <blockquote>{original}</blockquote>}
@@ -153,9 +230,434 @@ function ReviewForm({ draft, materials, recent, onFinish }: Pick<WritingToolsPro
     ))}
     {body !== draft.body && <div className="writing-sample">{body}</div>}
     <div className="modal-actions">
-      <button className="button button-primary" disabled={body !== draft.body && !body.trim()} onClick={() => onFinish(body)}>
+      <button
+        className="button button-primary"
+        disabled={body !== draft.body && !body.trim()}
+        onClick={() => {
+          onRecordOutcomes(snapshot.issues, choices);
+          onFinish(body);
+        }}
+      >
         {body === draft.body ? '返回编辑' : '应用修改'}
       </button>
     </div>
   </>;
+}
+
+function PersonalSkillForm({
+  selection,
+  config,
+  onChangeConfig,
+  onClose,
+}: {
+  selection: string;
+  config: PersonalSkillConfig;
+  onChangeConfig: (next: PersonalSkillConfig) => void;
+  onClose: () => void;
+}) {
+  const [tab, setTab] = useState<'mistake' | 'import' | 'pipeline'>('mistake');
+  const [pattern, setPattern] = useState(selection);
+  const [replacement, setReplacement] = useState('');
+  const [reason, setReason] = useState('');
+  const [scope, setScope] = useState<RuleScope>('both');
+  const [stage, setStage] = useState<SkillCheckStage>('expression');
+  const [skillRaw, setSkillRaw] = useState('');
+  const [preview, setPreview] = useState<ImportedSkillPreview | null>(null);
+  const [bannedInput, setBannedInput] = useState(() => config.bannedPhrases.join('，'));
+  const [preferredInput, setPreferredInput] = useState(() => config.preferredTerms.join('，'));
+  const [referenceWorks, setReferenceWorks] = useState(config.referenceWorks);
+  const [error, setError] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const toggleStage = (kind: 'short' | 'long', stageId: SkillCheckStage) => {
+    const field = kind === 'short' ? 'shortStages' : 'longStages';
+    const current = config[field];
+    const nextList = current.includes(stageId)
+      ? current.filter((item) => item !== stageId)
+      : [...current, stageId];
+    onChangeConfig({ ...config, [field]: nextList });
+  };
+
+  const addMistakeRule = () => {
+    if (!pattern.trim()) {
+      setError('请先填写需要拦截的原句或表达。');
+      return;
+    }
+    const created: PersonalTextRule = {
+      id: crypto.randomUUID(),
+      source: 'mistake_book',
+      skillName: '个人错题本',
+      version: '1.0',
+      stage,
+      scope,
+      pattern: pattern.trim(),
+      replacement: replacement.trim(),
+      reason: reason.trim() || '本人改稿记录沉淀，避免重复手改同一表达。',
+      enabled: true,
+      adoptedCount: 0,
+      ignoredCount: 0,
+      createdAt: new Date().toISOString(),
+    };
+    onChangeConfig({ ...config, rules: [created, ...config.rules] });
+    setPattern('');
+    setReplacement('');
+    setReason('');
+    setError('');
+  };
+
+  const handleSkillFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const text = typeof file.text === 'function'
+      ? await file.text()
+      : await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(file);
+      });
+    setSkillRaw(text);
+    try {
+      setPreview(previewImportedSkillMarkdown(text));
+      setError('');
+    } catch (err) {
+      setPreview(null);
+      setError(err instanceof Error ? err.message : '解析 SKILL.md 失败');
+    }
+  };
+
+  const handlePreviewText = () => {
+    try {
+      setPreview(previewImportedSkillMarkdown(skillRaw));
+      setError('');
+    } catch (err) {
+      setPreview(null);
+      setError(err instanceof Error ? err.message : '解析 SKILL.md 失败');
+    }
+  };
+
+  const confirmImportSkill = () => {
+    if (!preview || !preview.rules.length) {
+      setError('未在 SKILL.md 中识别到可执行的文本替换规则（格式示例：- 原句 -> 建议改法 | 理由）。');
+      return;
+    }
+    const now = new Date().toISOString();
+    const created: PersonalTextRule[] = preview.rules.map((rule) => ({
+      ...rule,
+      id: crypto.randomUUID(),
+      adoptedCount: 0,
+      ignoredCount: 0,
+      createdAt: now,
+    }));
+    onChangeConfig({ ...config, rules: [...created, ...config.rules] });
+    setPreview(null);
+    setSkillRaw('');
+    setTab('mistake');
+  };
+
+  const saveStylePreferences = () => {
+    const splitTerms = (val: string) =>
+      val.split(/[,，\n]/).map((s) => s.trim()).filter(Boolean);
+    onChangeConfig({
+      ...config,
+      bannedPhrases: splitTerms(bannedInput),
+      preferredTerms: splitTerms(preferredInput),
+      referenceWorks: referenceWorks.trim(),
+    });
+  };
+
+  return (
+    <div className="capture-form">
+      <div className="ideas-tabs" role="tablist" aria-label="个人写作经验分类">
+        <button type="button" role="tab" aria-selected={tab === 'mistake'} className={tab === 'mistake' ? 'is-active' : ''} onClick={() => setTab('mistake')}>
+          错题本与已导入规则 ({config.rules.length})
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'import'} className={tab === 'import' ? 'is-active' : ''} onClick={() => setTab('import')}>
+          导入 SKILL.md
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'pipeline'} className={tab === 'pipeline' ? 'is-active' : ''} onClick={() => setTab('pipeline')}>
+          分体裁流程与个人词表
+        </button>
+      </div>
+
+      {tab === 'mistake' && (
+        <>
+          <div className="benefit-box">
+            <span className="eyebrow">T10-02 · 记录改稿差异加入错题本</span>
+            <div className="form-grid">
+              <label className="field">
+                <span>需要替换或拦截的原句</span>
+                <input
+                  aria-label="错题原句"
+                  placeholder="可先在编辑器选中原句再点「个人规则」自动带入"
+                  value={pattern}
+                  onChange={(event) => { setPattern(event.target.value); setError(''); }}
+                />
+              </label>
+              <label className="field">
+                <span>建议改法（留空代表建议删去）</span>
+                <input
+                  aria-label="建议改法"
+                  placeholder="例如：实测耗时缩短 40%"
+                  value={replacement}
+                  onChange={(event) => setReplacement(event.target.value)}
+                />
+              </label>
+            </div>
+            <div className="form-grid">
+              <label className="field">
+                <span>适用体裁范围</span>
+                <select aria-label="适用体裁范围" value={scope} onChange={(event) => setScope(event.target.value as RuleScope)}>
+                  <option value="both">短帖与长文通用</option>
+                  <option value="short">仅短帖</option>
+                  <option value="long">仅长文</option>
+                </select>
+              </label>
+              <label className="field">
+                <span>所属检查阶段</span>
+                <select aria-label="所属检查阶段" value={stage} onChange={(event) => setStage(event.target.value as SkillCheckStage)}>
+                  {SKILL_STAGES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                </select>
+              </label>
+            </div>
+            <label className="field">
+              <span>改稿理由</span>
+              <input
+                aria-label="改稿理由"
+                placeholder="例如：不用夸张形容词，直接写可复现的数字"
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+              />
+            </label>
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <button type="button" className="button button-small button-primary" onClick={addMistakeRule}>
+                加入个人错题本
+              </button>
+            </div>
+          </div>
+
+          {config.rules.length > 0 ? (
+            <div className="subscription-source-list">
+              {config.rules.map((rule) => {
+                const highFalsePositive = rule.ignoredCount >= 2 && rule.ignoredCount > rule.adoptedCount;
+                return (
+                  <div key={rule.id} className="subscription-source-card">
+                    <div className="between wrap-row">
+                      <div>
+                        <div className="row wrap-row">
+                          <strong>「{rule.pattern}」 → {rule.replacement ? `「${rule.replacement}」` : '删除'}</strong>
+                          <span className={`tag ${rule.enabled ? 'tag-blue' : ''}`}>
+                            {rule.skillName} · v{rule.version}
+                          </span>
+                          <span className="tag">
+                            {rule.scope === 'both' ? '通用' : rule.scope === 'short' ? '仅短帖' : '仅长文'}
+                          </span>
+                          {highFalsePositive && <span className="tag tag-warn">误报偏高，建议停用或收紧</span>}
+                        </div>
+                        <small className="muted">{rule.reason}</small>
+                        <div className="muted tiny">
+                          采纳 {rule.adoptedCount} 次 · 忽略 {rule.ignoredCount} 次{!rule.enabled ? ' · 当前已停用' : ''}
+                        </div>
+                      </div>
+                      <div className="row">
+                        <button
+                          type="button"
+                          className="button button-small"
+                          aria-label={`${rule.enabled ? '停用' : '恢复'}规则 ${rule.pattern}`}
+                          onClick={() =>
+                            onChangeConfig({
+                              ...config,
+                              rules: config.rules.map((item) =>
+                                item.id === rule.id ? { ...item, enabled: !item.enabled } : item,
+                              ),
+                            })
+                          }
+                        >
+                          {rule.enabled ? '停用' : '恢复'}
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-button compact-icon"
+                          aria-label={`删除规则 ${rule.pattern}`}
+                          onClick={() =>
+                            onChangeConfig({
+                              ...config,
+                              rules: config.rules.filter((item) => item.id !== rule.id),
+                            })
+                          }
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="muted small">还没有个人规则。可在上方录入改稿错题，或切换到「导入 SKILL.md」加载文本规则。</p>
+          )}
+        </>
+      )}
+
+      {tab === 'import' && (
+        <>
+          <div className="setup-note">
+            <ShieldCheck size={18} />
+            <div>
+              <strong>安全沙箱：仅执行纯文本检查规则</strong>
+              <p>外部脚本代码块、命令行与网络请求默认拦截不执行，也不会读取你的登录凭据。</p>
+            </div>
+          </div>
+
+          <div className="between wrap-row">
+            <span className="muted tiny">支持 YAML 头信息（name / version / description / inputs）与列表规则（`- 原句 -&gt; 改法 | 理由`）</span>
+            <button type="button" className="button button-small" onClick={() => fileRef.current?.click()}>
+              <Upload size={14} />选择 SKILL.md 文件
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".md,text/markdown,text/plain"
+              aria-label="选择 SKILL.md 文件"
+              className="visually-hidden"
+              onChange={(event) => void handleSkillFile(event)}
+            />
+          </div>
+
+          <label className="field">
+            <span>粘贴或编辑 SKILL.md 内容</span>
+            <textarea
+              rows={6}
+              aria-label="SKILL.md 文本内容"
+              placeholder={'---\nname: 个人实测文风\nversion: 1.2.0\ndescription: 去掉夸张词汇，保留具体数字\n---\n- 颠覆行业 -> 缩短排障时间 | 避免夸张结论\n- 禁用：史诗级更新（直接写版本号与变更点）'}
+              value={skillRaw}
+              onChange={(event) => { setSkillRaw(event.target.value); setError(''); }}
+            />
+          </label>
+
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="button button-small" onClick={handlePreviewText}>
+              <Sparkles size={14} />预览规则与能力
+            </button>
+          </div>
+
+          {preview && (
+            <div className="backup-preview-box">
+              <div className="between wrap-row">
+                <strong>{preview.name} · v{preview.version}</strong>
+                <span className="tag tag-blue">识别到 {preview.rules.length} 条文本规则</span>
+              </div>
+              <p className="small">用途：{preview.purpose}</p>
+              <p className="muted tiny">所需输入：{preview.inputs}</p>
+              {preview.blockedCapabilities.length > 0 && (
+                <div className="merge-caution">
+                  <AlertTriangle size={15} />
+                  <span>已自动禁用非文本能力：{preview.blockedCapabilities.join('；')}</span>
+                </div>
+              )}
+              {preview.rules.length > 0 && (
+                <div className="muted tiny">
+                  {preview.rules.map((r, idx) => (
+                    <div key={idx}>• 「{r.pattern}」 → {r.replacement ? `「${r.replacement}」` : '删除'}（{r.reason}）</div>
+                  ))}
+                </div>
+              )}
+              <div className="row" style={{ justifyContent: 'flex-end' }}>
+                <button type="button" className="button button-small button-primary" onClick={confirmImportSkill}>
+                  确认导入 {preview.rules.length} 条规则
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {tab === 'pipeline' && (
+        <>
+          <div className="benefit-box">
+            <span className="eyebrow">T10-03 · 分体裁组合「来源核实 → 个人补充 → 表达 → 格式」</span>
+            <div className="form-grid">
+              <div>
+                <strong className="small">短帖启用阶段</strong>
+                <div className="row wrap-row" style={{ marginTop: 8 }}>
+                  {SKILL_STAGES.map((s) => (
+                    <label key={`short-${s.id}`} className="inline-check">
+                      <input
+                        type="checkbox"
+                        checked={config.shortStages.includes(s.id)}
+                        onChange={() => toggleStage('short', s.id)}
+                      />
+                      <span>{s.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <strong className="small">长文启用阶段</strong>
+                <div className="row wrap-row" style={{ marginTop: 8 }}>
+                  {SKILL_STAGES.map((s) => (
+                    <label key={`long-${s.id}`} className="inline-check">
+                      <input
+                        type="checkbox"
+                        checked={config.longStages.includes(s.id)}
+                        onChange={() => toggleStage('long', s.id)}
+                      />
+                      <span>{s.label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <label className="field">
+            <span>自定义禁用表达（用逗号或换行分隔）</span>
+            <input
+              aria-label="自定义禁用表达"
+              placeholder="例如：遥遥领先，炸裂，彻底颠覆"
+              value={bannedInput}
+              onChange={(event) => setBannedInput(event.target.value)}
+            />
+          </label>
+
+          <label className="field">
+            <span>个人常用语与署名习惯（备忘提示）</span>
+            <input
+              aria-label="个人常用语"
+              placeholder="例如：先给测试环境，再贴复现命令与耗时"
+              value={preferredInput}
+              onChange={(event) => setPreferredInput(event.target.value)}
+            />
+          </label>
+
+          <label className="field">
+            <span>个人参考代表作摘录（用于对齐语气）</span>
+            <textarea
+              rows={2}
+              aria-label="个人参考作品"
+              placeholder="粘贴一段你自己最满意的短帖开头或结构示范…"
+              value={referenceWorks}
+              onChange={(event) => setReferenceWorks(event.target.value)}
+            />
+          </label>
+
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="button button-small button-primary" onClick={saveStylePreferences}>
+              保存词表与参考作品
+            </button>
+          </div>
+        </>
+      )}
+
+      {error && <p className="form-error" role="alert">{error}</p>}
+
+      <div className="modal-actions">
+        <button type="button" className="button" onClick={onClose}>
+          完成并返回
+        </button>
+      </div>
+    </div>
+  );
 }

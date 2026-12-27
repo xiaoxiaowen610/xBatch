@@ -213,6 +213,7 @@ describe('P4 从已发短帖整理实测长文、富文本代码块与版本对�
 
 describe('P9 分组表现中位数对比与下周续篇实验立项', () => {
   it('T09-01 / T09-02 / T09-03 缺失值不计零、选取 24h 窗口代表快照计算中位数，并可从记录页立项下周续篇实验', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-27T09:00:00.000Z'));
     expect(medianOf([undefined, 10, 30, 100])).toBe(30);
     expect(medianOf([undefined, undefined])).toBeUndefined();
 
@@ -269,6 +270,8 @@ describe('P9 分组表现中位数对比与下周续篇实验立项', () => {
     window.history.replaceState(null, '', '/#records');
     render(<App />);
     expect(await screen.findByText('按形式、实测配图与选题决定下周写什么')).toBeInTheDocument();
+    expect(screen.getByText(/只取发出后 24～26 小时/)).toBeInTheDocument();
+    expect(screen.getAllByText('最晚补录 +10 分钟').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: '发起下周续篇实验' }));
 
     const expModal = await screen.findByRole('dialog');

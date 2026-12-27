@@ -388,6 +388,9 @@ export default function App() {
         <DiscoverPage
           signedIn={Boolean(workspace.session)}
           materials={workspace.materials}
+          drafts={workspace.drafts}
+          publications={workspace.publications}
+          entries={workspace.entries}
           mutedIds={workspace.mutedDiscoverIds}
           onToggleMute={workspace.toggleMuteDiscover}
           onCollectCandidate={handleCollectCandidate}

@@ -13,7 +13,7 @@ export interface DraftVersionSnapshot {
   createdAt: string;
 }
 
-const MAX_VERSIONS_PER_DRAFT = 20;
+export const MAX_VERSIONS_PER_DRAFT = 20;
 
 function versionKey(draftId: string) {
   return `draftVersions:${draftId}`;
@@ -28,6 +28,12 @@ export async function listDraftVersions(draftId: string): Promise<DraftVersionSn
   } catch {
     return [];
   }
+}
+
+export async function restoreDraftVersions(draftId: string, versions: DraftVersionSnapshot[]) {
+  if (!versions.length || (await listDraftVersions(draftId)).length) return 0;
+  await setMeta(versionKey(draftId), JSON.stringify(versions.map((version) => ({ ...version, draftId }))));
+  return versions.length;
 }
 
 export async function saveDraftVersion(draft: Draft, customLabel = ''): Promise<DraftVersionSnapshot[]> {

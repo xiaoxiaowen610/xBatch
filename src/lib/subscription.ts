@@ -1,0 +1,589 @@
+import { loadAihot } from './aihot';
+import type { DiscoverCandidate, DiscoverTopicTag, QuotaBucket } from './discover';
+import { plainText } from './drafts';
+import { loadGithubFeed } from './githubFeed';
+import { isBenefitExpired, normalizeMaterialUrl } from './materials';
+import { postKey, type Entries } from './routine';
+import type { Draft, Material, Publication } from '../types';
+
+export type SubscriptionSourceId = 'aihot' | 'github_projects' | 'official_releases' | 'official_rss';
+
+export type IgnoreFeedbackReason = '已写过相近主题' | '缺少实测空间' | '暂不关注该领域';
+
+export const IGNORE_FEEDBACK_REASONS: IgnoreFeedbackReason[] = [
+  '已写过相近主题',
+  '缺少实测空间',
+  '暂不关注该领域',
+];
+
+export interface RssFeedEndpoint {
+  id: string;
+  name: string;
+  author: string;
+  url: string;
+}
+
+export const DEFAULT_OFFICIAL_RSS_FEEDS: RssFeedEndpoint[] = [
+  { id: 'rss-openai', name: 'OpenAI News', author: 'OpenAI', url: 'https://openai.com/news/rss.xml' },
+  { id: 'rss-google-ai', name: 'Google AI Blog', author: 'Google AI', url: 'https://blog.google/innovation-and-ai/technology/ai/rss/' },
+];
+
+export interface SourceRuntimeState {
+  id: SubscriptionSourceId;
+  label: string;
+  description: string;
+  paused: boolean;
+  lastFetchedAt?: string;
+  lastError?: string;
+  candidates: DiscoverCandidate[];
+}
+
+export interface SubscriptionSettings {
+  pausedSources: SubscriptionSourceId[];
+  blockedAuthors: string[];
+  dailyLimit: number;
+  personalizedOrder: boolean;
+  customRssUrls: string[];
+  ignoreFeedback: Record<string, { reason: IgnoreFeedbackReason; topicTag: string; createdAt: string }>;
+}
+
+export const SUBSCRIPTION_META_KEY = 'discoverSubscriptionSettings';
+
+export function defaultSubscriptionSettings(): SubscriptionSettings {
+  return {
+    pausedSources: [],
+    blockedAuthors: [],
+    dailyLimit: 12,
+    personalizedOrder: true,
+    customRssUrls: [],
+    ignoreFeedback: {},
+  };
+}
+
+export function parseSubscriptionSettings(raw?: string): SubscriptionSettings {
+  if (!raw) return defaultSubscriptionSettings();
+  try {
+    const parsed = JSON.parse(raw) as Partial<SubscriptionSettings>;
+    const validSources = new Set<SubscriptionSourceId>(['aihot', 'github_projects', 'official_releases', 'official_rss']);
+    const dailyLimit = typeof parsed.dailyLimit === 'number' && Number.isSafeInteger(parsed.dailyLimit)
+      ? Math.min(24, Math.max(4, parsed.dailyLimit))
+      : 12;
+    return {
+      pausedSources: Array.isArray(parsed.pausedSources)
+        ? parsed.pausedSources.filter((id): id is SubscriptionSourceId => validSources.has(id as SubscriptionSourceId))
+        : [],
+      blockedAuthors: Array.isArray(parsed.blockedAuthors)
+        ? parsed.blockedAuthors.filter((item): item is string => typeof item === 'string' && Boolean(item.trim()))
+        : [],
+      dailyLimit,
+      personalizedOrder: parsed.personalizedOrder !== false,
+      customRssUrls: Array.isArray(parsed.customRssUrls)
+        ? parsed.customRssUrls.filter((u): u is string => typeof u === 'string' && Boolean(safePublicHttpUrl(u)))
+        : [],
+      ignoreFeedback: parsed.ignoreFeedback && typeof parsed.ignoreFeedback === 'object' && !Array.isArray(parsed.ignoreFeedback)
+        ? parsed.ignoreFeedback
+        : {},
+    };
+  } catch {
+    return defaultSubscriptionSettings();
+  }
+}
+
+export function safePublicHttpUrl(raw?: string | null): string {
+  if (typeof raw !== 'string') return '';
+  try {
+    const url = new URL(raw.trim());
+    if (url.username || url.password || !['https:', 'http:'].includes(url.protocol)) return '';
+    return url.href;
+  } catch {
+    return '';
+  }
+}
+
+const DAY_MS = 86_400_000;
+
+function computeDayMeta(rawDate: string, now: Date) {
+  const date = new Date(rawDate);
+  const age = now.getTime() - date.getTime();
+  // Reject invalid, future (>1h skew), or >30d old items so stale feeds are never disguised as fresh updates
+  if (!Number.isFinite(age) || age < -3_600_000 || age > 30 * DAY_MS) return undefined;
+  const days = Math.max(
+    0,
+    (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
+      - Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())) / DAY_MS,
+  );
+  const dayGroup: DiscoverCandidate['dayGroup'] = days === 0 ? '今天' : days === 1 ? '昨天' : days === 2 ? '前天' : '其他日期';
+  return {
+    dayGroup,
+    publishedLabel: date.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+  };
+}
+
+function inferTopicFromTitle(title: string): Exclude<DiscoverTopicTag, '全部'> {
+  if (/Claude Code|Codex|Cursor|SDK|API|编程|代码|开发|CLI/i.test(title)) return 'AI 编程';
+  if (/视频|Sora|Veo|分镜/i.test(title)) return '视频制作';
+  if (/图像|生图|海报|绘图|Imagen/i.test(title)) return '绘图';
+  if (/模型|LLM|Gemini|GPT|Claude|DeepSeek|Qwen|推理/i.test(title)) return '模型';
+  if (/写作|长文|博客/i.test(title)) return '写作';
+  return '效率工具';
+}
+
+export function parseSyndicationXml(
+  xmlText: string,
+  endpoint: RssFeedEndpoint,
+  now = new Date(),
+  excludePrerelease = true,
+): DiscoverCandidate[] {
+  const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+  if (doc.querySelector('parsererror')) {
+    throw new Error(`${endpoint.name} XML 格式无法解析。`);
+  }
+
+  const rssItems = Array.from(doc.querySelectorAll('item'));
+  const atomEntries = rssItems.length ? [] : Array.from(doc.querySelectorAll('entry'));
+  const nodes = rssItems.length ? rssItems : atomEntries;
+  const candidates: DiscoverCandidate[] = [];
+
+  for (const node of nodes) {
+    const title = (node.querySelector('title')?.textContent || '').trim();
+    if (!title) continue;
+    if (excludePrerelease && /\b(alpha|beta|rc\d*|nightly|canary|prerelease)\b/i.test(title)) continue;
+
+    let rawLink = '';
+    const linkElements = Array.from(node.querySelectorAll('link'));
+    for (const el of linkElements) {
+      const href = el.getAttribute('href');
+      const rel = el.getAttribute('rel');
+      if (href && (!rel || rel === 'alternate')) {
+        rawLink = href;
+        break;
+      }
+      if (!rawLink && el.textContent?.trim()) {
+        rawLink = el.textContent.trim();
+      }
+    }
+    const url = safePublicHttpUrl(rawLink);
+    const normalizedUrl = normalizeMaterialUrl(url);
+    if (!url || !normalizedUrl) continue;
+
+    const rawDate = (
+      node.querySelector('pubDate')?.textContent
+      || node.querySelector('updated')?.textContent
+      || node.querySelector('published')?.textContent
+      || ''
+    ).trim();
+    const dateMeta = computeDayMeta(rawDate, now);
+    if (!dateMeta) continue;
+
+    const rawSummary = (
+      node.querySelector('description')?.textContent
+      || node.querySelector('summary')?.textContent
+      || node.querySelector('content')?.textContent
+      || ''
+    )
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 200);
+
+    const topicTag = inferTopicFromTitle(title);
+    const id = `rss-${endpoint.id}-${normalizedUrl.slice(-36).replace(/[^a-z0-9]/gi, '-')}`;
+    candidates.push({
+      id,
+      eventId: id,
+      bucket: topicTag === 'AI 编程' ? 'coding_tools' : 'ai_hot',
+      channels: ['官方更新', 'AI 热点'],
+      title,
+      shortTitle: title.slice(0, 42),
+      summary: rawSummary || `${endpoint.author} 官方发布更新，点击原文核实细节。`,
+      excerpt: rawSummary || `${endpoint.author} 官方更新 · ${dateMeta.publishedLabel}`,
+      angle: '核对一手官方公告中的关键变更，结合自己的真实场景做一个最小复现实测。',
+      query: title.slice(0, 70),
+      url,
+      normalizedUrl,
+      source: 'RSS',
+      author: endpoint.author,
+      category: 'link',
+      topicTag,
+      publishedLabel: dateMeta.publishedLabel,
+      dayGroup: dateMeta.dayGroup,
+      fetchedAt: now.toISOString(),
+      artKind: 'code',
+    });
+    if (candidates.length >= 6) break;
+  }
+
+  return candidates;
+}
+
+export async function loadOfficialRssFeeds(customUrls: string[] = [], now = new Date()): Promise<DiscoverCandidate[]> {
+  const customEndpoints: RssFeedEndpoint[] = customUrls
+    .map((raw, idx) => {
+      const valid = safePublicHttpUrl(raw);
+      if (!valid) return null;
+      const host = new URL(valid).hostname.replace(/^www\./, '');
+      return { id: `custom-${idx}`, name: host, author: host, url: valid };
+    })
+    .filter((item): item is RssFeedEndpoint => Boolean(item));
+
+  const endpoints = [...DEFAULT_OFFICIAL_RSS_FEEDS, ...customEndpoints];
+  const results = await Promise.allSettled(
+    endpoints.map(async (endpoint) => {
+      const response = await fetch(endpoint.url, {
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        redirect: 'error',
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) throw new Error(`${endpoint.name} 响应 ${response.status}`);
+      const xml = await response.text();
+      return parseSyndicationXml(xml, endpoint, now);
+    }),
+  );
+
+  const merged = results.flatMap((res) => (res.status === 'fulfilled' ? res.value : []));
+  const rejected = results.find((res) => res.status === 'rejected');
+  if (!merged.length && rejected) {
+    const reason = rejected.reason instanceof Error ? rejected.reason.message : '请求被拒绝或跨域受限';
+    throw new Error(`RSS 暂不可读取（${reason}），可稍后重试或手动导入链接。`);
+  }
+  return merged;
+}
+
+export interface SignalSampleRecord {
+  value: number;
+  count: number;
+  unit: '信号' | '星标';
+}
+
+export function applyMultiSampleGrowth(
+  candidates: DiscoverCandidate[],
+  history: Map<string, SignalSampleRecord>,
+): DiscoverCandidate[] {
+  return candidates.map((item) => {
+    if (item.signalValue === undefined || !item.signalUnit) return item;
+    const key = item.normalizedUrl || item.id;
+    const prev = history.get(key);
+    if (!prev) {
+      history.set(key, { value: item.signalValue, count: 1, unit: item.signalUnit });
+      return { ...item, growthLabel: undefined };
+    }
+    const nextCount = prev.count + 1;
+    const delta = item.signalValue - prev.value;
+    history.set(key, { value: item.signalValue, count: nextCount, unit: item.signalUnit });
+    // T05-02: Only display growth speed after >= 2 samples!
+    const growthLabel = nextCount >= 2 && delta !== 0
+      ? `较上次${delta > 0 ? `+${delta}` : delta} ${item.signalUnit}`
+      : nextCount >= 2
+        ? `${item.signalUnit}持平`
+        : undefined;
+    return { ...item, growthLabel };
+  });
+}
+
+function extractCanonicalEventKey(candidate: DiscoverCandidate): string {
+  const urlsToInspect = [
+    candidate.normalizedUrl,
+    ...(candidate.relatedSources || []).map((src) => normalizeMaterialUrl(src.url)),
+  ].filter(Boolean);
+
+  for (const url of urlsToInspect) {
+    const ghRelease = url.match(/^https:\/\/github\.com\/[^/]+\/([^/]+)\/releases\/tag\/(?:rust-)?v?(\d+\.\d+(?:\.\d+)?)/i);
+    if (ghRelease) return `release:${ghRelease[1].toLowerCase()}@${ghRelease[2]}`;
+    const ghRepo = url.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)$/i);
+    if (ghRepo) return `repo:${ghRepo[1].toLowerCase()}`;
+  }
+
+  const productRelease = candidate.title.match(
+    /\b(claude\s*code|codex|cursor|gemini|gpt-\d+(?:\.\d+)?|deepseek|qwen|ollama)\b[^0-9]{0,16}\bv?(\d+\.\d+(?:\.\d+)?)\b/i,
+  );
+  if (productRelease) {
+    return `release:${productRelease[1].toLowerCase().replace(/\s+/g, '-')}@${productRelease[2]}`;
+  }
+
+  if (candidate.normalizedUrl) return `url:${candidate.normalizedUrl}`;
+  return `evt:${candidate.eventId}`;
+}
+
+const SOURCE_PRIORITY: Record<DiscoverCandidate['source'], number> = {
+  官方: 5,
+  GitHub: 4,
+  RSS: 3,
+  AIHOT: 2,
+  X: 1,
+};
+
+export function aggregateDiscoverEvents(candidates: DiscoverCandidate[]): DiscoverCandidate[] {
+  const groups = new Map<string, DiscoverCandidate[]>();
+  for (const candidate of candidates) {
+    const key = extractCanonicalEventKey(candidate);
+    const list = groups.get(key) || [];
+    list.push(candidate);
+    groups.set(key, list);
+  }
+
+  const aggregated: DiscoverCandidate[] = [];
+  for (const [eventKey, members] of groups.entries()) {
+    if (members.length === 1) {
+      aggregated.push(members[0]);
+      continue;
+    }
+
+    const sorted = [...members].sort(
+      (a, b) => SOURCE_PRIORITY[b.source] - SOURCE_PRIORITY[a.source] || (b.heat || 0) - (a.heat || 0),
+    );
+    const primary = sorted[0];
+    const rankedMember = members.find((m) => m.rank !== undefined || m.heat !== undefined);
+    const growthMember = members.find((m) => m.growthLabel);
+
+    const allChannels = [...new Set(members.flatMap((m) => m.channels))];
+    const seenUrls = new Set<string>([primary.normalizedUrl]);
+    const relatedSources = [...(primary.relatedSources || [])];
+    for (const existing of relatedSources) {
+      seenUrls.add(normalizeMaterialUrl(existing.url));
+    }
+    for (const other of sorted.slice(1)) {
+      if (other.normalizedUrl && !seenUrls.has(other.normalizedUrl)) {
+        seenUrls.add(other.normalizedUrl);
+        relatedSources.push({
+          source: other.source,
+          author: other.author,
+          title: other.title,
+          url: other.url,
+        });
+      }
+      for (const extra of other.relatedSources || []) {
+        const norm = normalizeMaterialUrl(extra.url);
+        if (norm && !seenUrls.has(norm)) {
+          seenUrls.add(norm);
+          relatedSources.push(extra);
+        }
+      }
+    }
+
+    aggregated.push({
+      ...primary,
+      eventId: eventKey,
+      channels: allChannels,
+      rank: primary.rank ?? rankedMember?.rank,
+      heat: primary.heat ?? rankedMember?.heat,
+      growthLabel: primary.growthLabel ?? growthMember?.growthLabel,
+      relatedSources,
+      aggregatedCount: members.length,
+    });
+  }
+
+  return aggregated;
+}
+
+const DEFAULT_QUOTA: Record<QuotaBucket, number> = {
+  ai_hot: 3,
+  coding_tools: 3,
+  github_oss: 2,
+  benefit: 2,
+  tutorial_prompt: 2,
+};
+
+export interface PersonalizationContext {
+  materials: Material[];
+  drafts: Draft[];
+  publications: Publication[];
+  entries: Entries;
+  settings: SubscriptionSettings;
+  mutedIds: ReadonlySet<string>;
+  now?: Date;
+}
+
+export function rankForYouCandidates(
+  allCandidates: DiscoverCandidate[],
+  ctx: PersonalizationContext,
+): { items: DiscoverCandidate[]; isPersonalized: boolean; sampleCount: number } {
+  const now = ctx.now ?? new Date();
+  const blocked = new Set(ctx.settings.blockedAuthors.map((a) => a.trim().toLowerCase()).filter(Boolean));
+  const savedByUrl = new Map<string, Material>();
+  const savedByDiscoverId = new Map<string, Material>();
+  for (const mat of ctx.materials) {
+    if (mat.deletedAt) continue;
+    if (mat.normalizedUrl) savedByUrl.set(mat.normalizedUrl, mat);
+    if (mat.discoverId) savedByDiscoverId.set(mat.discoverId, mat);
+  }
+
+  const isExpired = (cand: DiscoverCandidate) => {
+    const saved = savedByDiscoverId.get(cand.id) || (cand.normalizedUrl ? savedByUrl.get(cand.normalizedUrl) : undefined);
+    if (saved && isBenefitExpired(saved, now)) return true;
+    return isBenefitExpired({ category: cand.category, benefit: cand.benefit }, now);
+  };
+
+  const activeDrafts = ctx.drafts.filter((d) => d.body.trim().length > 0);
+  const sampleCount =
+    ctx.materials.filter((m) => !m.deletedAt).length
+    + activeDrafts.length
+    + ctx.publications.length
+    + Object.keys(ctx.settings.ignoreFeedback).length;
+
+  const isPersonalized = ctx.settings.personalizedOrder && sampleCount >= 3;
+
+  // Compute topic affinity & unanswered question signals
+  const topicScore = new Map<string, number>();
+  const topicHasQuestions = new Set<string>();
+  const topicHighPerf = new Set<string>();
+
+  for (const mat of ctx.materials) {
+    if (mat.deletedAt) continue;
+    const tag = mat.topicTag.trim();
+    if (!tag) continue;
+    topicScore.set(tag, (topicScore.get(tag) || 0) + 2);
+    if (mat.xResearch?.unansweredQuestions.trim()) {
+      topicScore.set(tag, (topicScore.get(tag) || 0) + 3);
+      topicHasQuestions.add(tag);
+    }
+  }
+  for (const draft of activeDrafts) {
+    const tag = draft.topic.trim();
+    if (tag) topicScore.set(tag, (topicScore.get(tag) || 0) + 2);
+  }
+  for (const pub of ctx.publications) {
+    const tag = pub.topic.trim();
+    if (!tag) continue;
+    topicScore.set(tag, (topicScore.get(tag) || 0) + 3);
+    const entry = ctx.entries[postKey(pub.draftId)];
+    const samples = entry && 'samples' in entry.value ? entry.value.samples : [];
+    if (samples.some((s) => (s.bookmarks ?? 0) >= 5 || (s.replies ?? 0) >= 2)) {
+      topicScore.set(tag, (topicScore.get(tag) || 0) + 4);
+      topicHighPerf.add(tag);
+    }
+  }
+  for (const fb of Object.values(ctx.settings.ignoreFeedback)) {
+    if (fb.reason === '暂不关注该领域' && fb.topicTag) {
+      topicScore.set(fb.topicTag, (topicScore.get(fb.topicTag) || 0) - 4);
+    }
+  }
+
+  const publishedTextCompact = [
+    ...ctx.publications.map((p) => `${p.title} ${p.body}`),
+    ...activeDrafts.map((d) => `${d.title} ${d.body}`),
+  ].map((s) => plainText(s).toLowerCase());
+
+  const describeDefaultReason = (cand: DiscoverCandidate) => {
+    const parts: string[] = [];
+    if ((cand.aggregatedCount ?? 1) > 1) parts.push(`已聚合 ${cand.aggregatedCount} 个来源`);
+    if (cand.source === '官方' || cand.source === 'GitHub') parts.push('一手官方/开源线索');
+    else if (cand.rank && cand.rank <= 5) parts.push(`热点榜 #${cand.rank}`);
+    if (cand.category === 'benefit' || cand.benefit) parts.push('限时权益待核验');
+    else if (cand.dayGroup === '今天') parts.push('今日新鲜动态');
+    return parts.join(' · ') || '初始配比精选候选';
+  };
+
+  const filteredPool = aggregateDiscoverEvents(allCandidates).filter((cand) => {
+    if (blocked.has(cand.author.trim().toLowerCase()) || blocked.has(cand.source.trim().toLowerCase())) return false;
+    return true;
+  });
+
+  if (!isPersonalized) {
+    // T09-04: Sample count insufficient or user chose default order -> preserve initial 3+3+2+2+2 quota without backfilling muted/expired
+    const usedEvents = new Set<string>();
+    const counts: Record<QuotaBucket, number> = {
+      ai_hot: 0,
+      coding_tools: 0,
+      github_oss: 0,
+      benefit: 0,
+      tutorial_prompt: 0,
+    };
+    const slots: DiscoverCandidate[] = [];
+    for (const item of filteredPool) {
+      if (usedEvents.has(item.eventId)) continue;
+      if (counts[item.bucket] >= DEFAULT_QUOTA[item.bucket]) continue;
+      if (slots.length >= ctx.settings.dailyLimit) break;
+      usedEvents.add(item.eventId);
+      counts[item.bucket] += 1;
+      slots.push({ ...item, recommendReason: describeDefaultReason(item) });
+    }
+    return {
+      items: slots.filter((item) => !ctx.mutedIds.has(item.id) && !isExpired(item)),
+      isPersonalized: false,
+      sampleCount,
+    };
+  }
+
+  // Personalized ranking
+  const scored = filteredPool
+    .filter((item) => !ctx.mutedIds.has(item.id) && !isExpired(item))
+    .map((cand, originalIndex) => {
+      let score = 0;
+      const reasons: string[] = [];
+
+      const affinity = topicScore.get(cand.topicTag) || 0;
+      score += affinity;
+      if (topicHighPerf.has(cand.topicTag)) {
+        reasons.push(`同类「${cand.topicTag}」帖收藏/讨论表现好`);
+      } else if (affinity >= 4) {
+        reasons.push(`常关注「${cand.topicTag}」`);
+      }
+      if (topicHasQuestions.has(cand.topicTag)) {
+        reasons.push('该领域有待答读者问题');
+      }
+      if ((cand.aggregatedCount ?? 1) > 1) {
+        score += 2;
+        reasons.push(`同事件聚合 ${cand.aggregatedCount} 源`);
+      }
+      if (cand.dayGroup === '今天') score += 2;
+      else if (cand.dayGroup === '昨天') score += 1;
+
+      const shortLower = cand.shortTitle.trim().toLowerCase();
+      const alreadyCovered = Boolean(
+        (cand.normalizedUrl && publishedTextCompact.some((txt) => txt.includes(cand.normalizedUrl.toLowerCase())))
+        || (shortLower.length >= 6 && publishedTextCompact.some((txt) => txt.includes(shortLower))),
+      );
+      if (alreadyCovered) {
+        score -= 6;
+        reasons.push('近期已有相近稿件，建议改写反例或边界');
+      }
+
+      return {
+        candidate: {
+          ...cand,
+          recommendReason: reasons.join(' · ') || describeDefaultReason(cand),
+        },
+        score,
+        originalIndex,
+      };
+    })
+    .sort((a, b) => b.score - a.score || a.originalIndex - b.originalIndex);
+
+  const seenEvents = new Set<string>();
+  const picked: DiscoverCandidate[] = [];
+  for (const entry of scored) {
+    if (seenEvents.has(entry.candidate.eventId)) continue;
+    seenEvents.add(entry.candidate.eventId);
+    picked.push(entry.candidate);
+    if (picked.length >= ctx.settings.dailyLimit) break;
+  }
+
+  return {
+    items: picked,
+    isPersonalized: true,
+    sampleCount,
+  };
+}
+
+export async function fetchSubscriptionSource(
+  sourceId: SubscriptionSourceId,
+  options: { signedIn: boolean; customRssUrls?: string[]; now?: Date },
+): Promise<{ candidates: DiscoverCandidate[]; fetchedAt: string }> {
+  if (!navigator.onLine) throw new Error('当前离线，联网后再更新。');
+  const now = options.now ?? new Date();
+  if (sourceId === 'aihot') {
+    const snap = await loadAihot(options.signedIn);
+    return { candidates: snap.candidates, fetchedAt: new Date(snap.fetchedAt).toISOString() };
+  }
+  if (sourceId === 'github_projects') {
+    const candidates = await loadGithubFeed('projects', now);
+    return { candidates, fetchedAt: now.toISOString() };
+  }
+  if (sourceId === 'official_releases') {
+    const candidates = await loadGithubFeed('releases', now);
+    return { candidates, fetchedAt: now.toISOString() };
+  }
+  const candidates = await loadOfficialRssFeeds(options.customRssUrls || [], now);
+  return { candidates, fetchedAt: now.toISOString() };
+}
