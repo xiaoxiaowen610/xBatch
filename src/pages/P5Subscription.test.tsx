@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearWorkspace } from '../lib/db';
 import { loadGithubFeed } from '../lib/githubFeed';
 import { localEntry, postKey } from '../lib/routine';
+import { countByRoute, routeOfCandidate, selectDiscoverCandidates } from '../lib/discover';
 import {
   aggregateDiscoverEvents,
   applyMultiSampleGrowth,
@@ -347,20 +348,31 @@ describe('P5 多信源自动发现、同事件聚合、失败隔离与 T09-04 �
     expect(reset.items[0]?.id).toBe('c-general');
   });
 
-  it('内置 10 个精选 RSS/Atom 源，拉取时按各源轮询交错合并避免单一高频站点霸屏', async () => {
-    expect(DEFAULT_OFFICIAL_RSS_FEEDS).toHaveLength(10);
+  it('内置 17 个精选 RSS/Atom 源，拉取时按各源轮询交错合并避免单一高频站点霸屏', async () => {
+    expect(DEFAULT_OFFICIAL_RSS_FEEDS).toHaveLength(17);
     expect(DEFAULT_OFFICIAL_RSS_FEEDS.map((f) => f.id)).toEqual([
       'rss-openai',
+      'rss-claude',
       'rss-google-ai',
+      'rss-deepmind',
       'rss-simonw',
+      'rss-hamel',
       'rss-github-ai',
-      'rss-vercel',
       'rss-huggingface',
       'rss-latent-space',
       'rss-ahead-of-ai',
+      'rss-comfy',
+      'rss-replit',
+      'rss-vercel',
       'rss-cloudflare-ai',
+      'rss-levelsio',
       'rss-ruanyifeng',
+      'rss-lenny',
     ]);
+    // 四条路线都至少有内置源；DeepMind 不预设路线，按标题关键词自动归类（Veo 归视频）
+    for (const route of ['agent', 'video', 'indie', 'growth'] as const) {
+      expect(DEFAULT_OFFICIAL_RSS_FEEDS.some((f) => f.route === route)).toBe(true);
+    }
 
     const now = new Date('2026-12-27T08:00:00.000Z');
     vi.stubGlobal('fetch', vi.fn(async (rawUrl: string) => {
@@ -393,5 +405,63 @@ describe('P5 多信源自动发现、同事件聚合、失败隔离与 T09-04 �
       'Simon Hands-on MCP',
       'OpenAI Update 2',
     ]);
+  });
+
+  it('四条内容路线：RSS 源显式路线优先，其余按关键词归类；手动切换路线列出该路线全部条目而非 12 条配额', () => {
+    const mk = (id: string, title: string, over: Record<string, unknown> = {}) => ({
+      id,
+      eventId: id,
+      bucket: 'ai_hot' as const,
+      channels: ['AI 热点' as const],
+      title,
+      shortTitle: title,
+      summary: '',
+      angle: '',
+      query: title,
+      url: `https://example.com/${id}`,
+      normalizedUrl: `https://example.com/${id}`,
+      source: 'RSS' as const,
+      author: 'a',
+      category: 'link' as const,
+      topicTag: '效率工具' as const,
+      publishedLabel: '今天',
+      dayGroup: '今天' as const,
+      fetchedAt: '2026-12-27T01:00:00.000Z',
+      artKind: 'code' as const,
+      ...over,
+    });
+    const pool = [
+      mk('a', 'Claude Code Skills 拆解'),
+      mk('b', 'Veo 3 镜头一致性工作流'),
+      mk('c', '我的 SaaS 如何三个月做到 MRR 1 万', { route: 'indie' }),
+      mk('d', 'How we grew newsletter audience'),
+      mk('e', '一篇没有关键词的文章', { topicTag: '视频制作' as const }),
+      ...Array.from({ length: 15 }, (_, i) => mk(`x${i}`, `Agent 工具更新 ${i}`, { bucket: 'ai_hot' as const })),
+    ];
+    expect(routeOfCandidate(pool[0])).toBe('agent');
+    expect(routeOfCandidate(pool[1])).toBe('video');
+    expect(routeOfCandidate(pool[2])).toBe('indie');
+    expect(routeOfCandidate(pool[3])).toBe('growth');
+    expect(routeOfCandidate(pool[4])).toBe('video');
+    expect(countByRoute(pool)).toEqual({ agent: 16, video: 2, indie: 1, growth: 1 });
+
+    const base = {
+      channel: '为你推荐' as const,
+      topicTag: '全部' as const,
+      source: '',
+      dayGroup: '',
+      keyword: '',
+      showIgnored: false,
+      mutedIds: new Set<string>(),
+      savedMaterials: [],
+    };
+    // 手动选路线：不受每日 3 条桶配额限制，agent 路线列出全部 16 条
+    expect(selectDiscoverCandidates(pool, { ...base, route: 'agent' })).toHaveLength(16);
+    expect(selectDiscoverCandidates(pool, { ...base, route: 'video' }).map((i) => i.id)).toEqual(['b', 'e']);
+    expect(selectDiscoverCandidates(pool, { ...base, route: 'growth' }).map((i) => i.id)).toEqual(['d']);
+    // 路线与频道叠加；忽略的候选不出现在路线里
+    expect(selectDiscoverCandidates(pool, { ...base, route: 'video', mutedIds: new Set(['b']) }).map((i) => i.id)).toEqual(['e']);
+    // 全部路线保持原有每日配额逻辑
+    expect(selectDiscoverCandidates(pool, { ...base, route: 'all' }).length).toBeLessThanOrEqual(3);
   });
 });

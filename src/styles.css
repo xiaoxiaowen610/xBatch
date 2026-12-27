@@ -339,6 +339,11 @@ code { padding: 2px 4px; border-radius: 4px; background: #f0f2f6; font-family: u
 .discover-channels button.is-active { color: var(--blue); font-weight: 640; }
 .discover-channels button.is-active::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 4px; background: var(--blue); }
 .discover-topic-bar { gap: 14px; }
+.discover-routes { gap: 8px; margin-bottom: 14px; }
+.discover-routes button { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 1px solid #dfe4ed; border-radius: 999px; background: #fff; color: #44526a; font-size: 14px; font-weight: 560; white-space: nowrap; }
+.discover-routes button em { min-width: 20px; padding: 0 6px; border-radius: 999px; background: #eef1f7; color: #5d697c; font-size: 12px; font-style: normal; font-weight: 600; text-align: center; }
+.discover-routes button.is-active { border-color: var(--blue); background: #e5ecff; color: var(--blue); font-weight: 640; }
+.discover-routes button.is-active em { background: var(--blue); color: #fff; }
 .discover-topics { gap: 4px; }
 .discover-topics button { flex-shrink: 0; padding: 6px 12px; border-radius: 8px; color: #5d697c; font-size: 13px; font-weight: 520; white-space: nowrap; }
 .discover-topics button.is-active { background: #e5ecff; color: var(--blue); font-weight: 620; }

@@ -1,5 +1,5 @@
 import { loadAihot } from './aihot';
-import type { DiscoverCandidate, DiscoverTopicTag, QuotaBucket } from './discover';
+import type { DiscoverCandidate, DiscoverRoute, DiscoverTopicTag, QuotaBucket } from './discover';
 import { plainText } from './drafts';
 import { loadGithubFeed } from './githubFeed';
 import { isBenefitExpired, normalizeMaterialUrl } from './materials';
@@ -21,19 +21,31 @@ export interface RssFeedEndpoint {
   name: string;
   author: string;
   url: string;
+  route?: DiscoverRoute;
 }
 
 export const DEFAULT_OFFICIAL_RSS_FEEDS: RssFeedEndpoint[] = [
-  { id: 'rss-openai', name: 'OpenAI News', author: 'OpenAI', url: 'https://openai.com/news/rss.xml' },
-  { id: 'rss-google-ai', name: 'Google AI Blog', author: 'Google AI', url: 'https://blog.google/innovation-and-ai/technology/ai/rss/' },
-  { id: 'rss-simonw', name: 'Simon Willison', author: 'Simon Willison', url: 'https://simonwillison.net/atom/everything/' },
-  { id: 'rss-github-ai', name: 'GitHub AI & ML', author: 'GitHub', url: 'https://github.blog/ai-and-ml/feed/' },
-  { id: 'rss-vercel', name: 'Vercel Blog', author: 'Vercel', url: 'https://vercel.com/atom' },
-  { id: 'rss-huggingface', name: 'Hugging Face Blog', author: 'Hugging Face', url: 'https://huggingface.co/blog/feed.xml' },
-  { id: 'rss-latent-space', name: 'Latent Space', author: 'Latent Space', url: 'https://www.latent.space/feed' },
-  { id: 'rss-ahead-of-ai', name: 'Ahead of AI', author: 'Sebastian Raschka', url: 'https://magazine.sebastianraschka.com/feed' },
-  { id: 'rss-cloudflare-ai', name: 'Cloudflare AI', author: 'Cloudflare', url: 'https://blog.cloudflare.com/tag/ai/rss/' },
-  { id: 'rss-ruanyifeng', name: '阮一峰的网络日志', author: '阮一峰', url: 'https://www.ruanyifeng.com/blog/atom.xml' },
+  // 路线 1：模型与 Agent
+  { id: 'rss-openai', name: 'OpenAI News', author: 'OpenAI', url: 'https://openai.com/news/rss.xml', route: 'agent' },
+  { id: 'rss-claude', name: 'Claude Blog', author: 'Anthropic', url: 'https://claude.com/blog/rss.xml', route: 'agent' },
+  { id: 'rss-google-ai', name: 'Google AI Blog', author: 'Google AI', url: 'https://blog.google/innovation-and-ai/technology/ai/rss/', route: 'agent' },
+  { id: 'rss-deepmind', name: 'Google DeepMind', author: 'Google DeepMind', url: 'https://deepmind.google/blog/rss.xml' },
+  { id: 'rss-simonw', name: 'Simon Willison', author: 'Simon Willison', url: 'https://simonwillison.net/atom/everything/', route: 'agent' },
+  { id: 'rss-hamel', name: 'Hamel Husain', author: 'Hamel Husain', url: 'https://hamel.dev/index.xml', route: 'agent' },
+  { id: 'rss-github-ai', name: 'GitHub AI & ML', author: 'GitHub', url: 'https://github.blog/ai-and-ml/feed/', route: 'agent' },
+  { id: 'rss-huggingface', name: 'Hugging Face Blog', author: 'Hugging Face', url: 'https://huggingface.co/blog/feed.xml', route: 'agent' },
+  { id: 'rss-latent-space', name: 'Latent Space', author: 'Latent Space', url: 'https://www.latent.space/feed', route: 'agent' },
+  { id: 'rss-ahead-of-ai', name: 'Ahead of AI', author: 'Sebastian Raschka', url: 'https://magazine.sebastianraschka.com/feed', route: 'agent' },
+  // 路线 2：AI 视频
+  { id: 'rss-comfy', name: 'ComfyUI Blog', author: 'ComfyUI', url: 'https://blog.comfy.org/feed', route: 'video' },
+  // 路线 3：独立开发
+  { id: 'rss-replit', name: 'Replit Blog', author: 'Replit', url: 'https://blog.replit.com/feed.xml', route: 'indie' },
+  { id: 'rss-vercel', name: 'Vercel Blog', author: 'Vercel', url: 'https://vercel.com/atom', route: 'indie' },
+  { id: 'rss-cloudflare-ai', name: 'Cloudflare AI', author: 'Cloudflare', url: 'https://blog.cloudflare.com/tag/ai/rss/', route: 'indie' },
+  { id: 'rss-levelsio', name: 'levels.io', author: 'Pieter Levels', url: 'https://levels.io/rss/', route: 'indie' },
+  { id: 'rss-ruanyifeng', name: '阮一峰的网络日志', author: '阮一峰', url: 'https://www.ruanyifeng.com/blog/atom.xml', route: 'indie' },
+  // 路线 4：内容增长
+  { id: 'rss-lenny', name: "Lenny's Newsletter", author: 'Lenny Rachitsky', url: 'https://www.lennysnewsletter.com/feed', route: 'growth' },
 ];
 
 export interface SourceRuntimeState {
@@ -210,6 +222,7 @@ export function parseSyndicationXml(
       url,
       normalizedUrl,
       source: 'RSS',
+      route: endpoint.route,
       author: endpoint.author,
       category: 'link',
       topicTag,

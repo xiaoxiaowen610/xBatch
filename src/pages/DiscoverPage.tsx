@@ -30,12 +30,15 @@ import { cachedAihot } from '../lib/aihot';
 import { getMeta, setMeta } from '../lib/db';
 import {
   buildHotRankList,
+  countByRoute,
   DISCOVER_CHANNELS,
+  DISCOVER_ROUTES,
   DISCOVER_TOPICS,
   SEED_DISCOVER_CANDIDATES,
   selectDiscoverCandidates,
   type DiscoverCandidate,
   type DiscoverChannel,
+  type DiscoverRouteFilter,
   type DiscoverTopicTag,
 } from '../lib/discover';
 import { benefitStatusLabel, isBenefitExpired } from '../lib/materials';
@@ -85,7 +88,7 @@ const SOURCE_DEFS: { id: SubscriptionSourceId; label: string; description: strin
   {
     id: 'official_rss',
     label: '官方与自定义 RSS',
-    description: `已内置 OpenAI、Google AI、Simon Willison、GitHub、Hugging Face、阮一峰等 ${DEFAULT_OFFICIAL_RSS_FEEDS.length} 个精选源`,
+    description: `已内置 ${DEFAULT_OFFICIAL_RSS_FEEDS.length} 个精选源，按模型与 Agent、AI 视频、独立开发、内容增长四条路线分组`,
   },
 ];
 
@@ -108,6 +111,7 @@ export function DiscoverPage({
   onToast,
 }: DiscoverPageProps) {
   const [channel, setChannel] = useState<DiscoverChannel>('为你推荐');
+  const [route, setRoute] = useState<DiscoverRouteFilter>('all');
   const [topicTag, setTopicTag] = useState<DiscoverTopicTag>('全部');
   const [sourceFilter, setSourceFilter] = useState('');
   const [dayFilter, setDayFilter] = useState('');
@@ -170,6 +174,7 @@ export function DiscoverPage({
     setDetailCandidate(null);
     setFeedError('');
     setChannel('为你推荐');
+    setRoute('all');
     setTopicTag('全部');
     setDayFilter('');
     setKeyword('');
@@ -359,8 +364,13 @@ export function DiscoverPage({
     [drafts, entries, materials, mutedSet, publications, settings, unblockedCandidates],
   );
 
+  const routeCounts = useMemo(
+    () => countByRoute(unblockedCandidates.filter((item) => !mutedSet.has(item.id) && !isBenefitExpired(item))),
+    [mutedSet, unblockedCandidates],
+  );
+
   const visibleCandidates = useMemo(() => {
-    if (!showIgnored && channel === '为你推荐') {
+    if (!showIgnored && channel === '为你推荐' && route === 'all') {
       const kw = keyword.trim().toLowerCase();
       return forYouResult.items.filter((item) => {
         if (topicTag !== '全部' && item.topicTag !== topicTag) return false;
@@ -377,6 +387,7 @@ export function DiscoverPage({
     }
     return selectDiscoverCandidates(unblockedCandidates, {
       channel,
+      route,
       topicTag,
       source: sourceFilter,
       dayGroup: dayFilter,
@@ -385,7 +396,7 @@ export function DiscoverPage({
       mutedIds: mutedSet,
       savedMaterials: materials,
     });
-  }, [channel, dayFilter, forYouResult.items, keyword, materials, mutedSet, showIgnored, sourceFilter, topicTag, unblockedCandidates]);
+  }, [channel, dayFilter, forYouResult.items, keyword, materials, mutedSet, route, showIgnored, sourceFilter, topicTag, unblockedCandidates]);
 
   const recentSavedLinks = useMemo(
     () => materials.filter((item) => !item.deletedAt && item.url && !isBenefitExpired(item)).slice(0, 3),
@@ -505,6 +516,38 @@ export function DiscoverPage({
         </p>
       )}
 
+      <div className="discover-strip discover-routes" role="tablist" aria-label="内容路线">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={route === 'all'}
+          className={route === 'all' ? 'is-active' : ''}
+          onClick={() => {
+            setRoute('all');
+            setSelectedIds([]);
+          }}
+        >
+          全部路线
+        </button>
+        {DISCOVER_ROUTES.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            title={item.hint}
+            aria-selected={route === item.id}
+            className={route === item.id ? 'is-active' : ''}
+            onClick={() => {
+              setRoute(item.id);
+              setSelectedIds([]);
+            }}
+          >
+            {item.label}
+            <em>{routeCounts[item.id]}</em>
+          </button>
+        ))}
+      </div>
+
       <div className="discover-channel-bar row">
         <div className="discover-strip discover-channels" role="tablist" aria-label="发现频道">
           {DISCOVER_CHANNELS.map((ch) => (
@@ -561,7 +604,7 @@ export function DiscoverPage({
           <div className="between discover-count-bar wrap-row">
             <div className="row wrap-row">
               <span>
-                {showIgnored ? '已忽略候选' : channel === '为你推荐' ? '今日精选' : channel} · {visibleCandidates.length} 条
+                {showIgnored ? '已忽略候选' : route !== 'all' ? `${DISCOVER_ROUTES.find((item) => item.id === route)?.label} · ${channel === '为你推荐' ? '全部更新' : channel}` : channel === '为你推荐' ? '今日精选' : channel} · {visibleCandidates.length} 条
               </span>
               {!showIgnored && channel === '为你推荐' && forYouResult.sampleCount >= 3 && (
                 <button
@@ -792,6 +835,7 @@ export function DiscoverPage({
                   className="button"
                   onClick={() => {
                     setChannel('为你推荐');
+                    setRoute('all');
                     setTopicTag('全部');
                     setSourceFilter('');
                     setDayFilter('');
@@ -1102,13 +1146,20 @@ export function DiscoverPage({
 
             <div className="field">
               <span>已内置精选 RSS / Atom 源（共 {DEFAULT_OFFICIAL_RSS_FEEDS.length} 个，默认启用）</span>
-              <div className="row wrap-row">
-                {DEFAULT_OFFICIAL_RSS_FEEDS.map((feed) => (
-                  <span key={feed.id} className="tag" title={feed.url}>
-                    {feed.name}
-                  </span>
-                ))}
-              </div>
+              {[...DISCOVER_ROUTES.map((item) => ({ id: item.id as string, label: item.label })), { id: 'auto', label: '按标题自动归类' }].map((group) => {
+                const feeds = DEFAULT_OFFICIAL_RSS_FEEDS.filter((feed) => (feed.route ?? 'auto') === group.id);
+                if (!feeds.length) return null;
+                return (
+                  <div key={group.id} className="row wrap-row" style={{ marginTop: 4 }}>
+                    <small className="muted">{group.label}</small>
+                    {feeds.map((feed) => (
+                      <span key={feed.id} className="tag" title={feed.url}>
+                        {feed.name}
+                      </span>
+                    ))}
+                  </div>
+                );
+              })}
             </div>
 
             <label className="field">

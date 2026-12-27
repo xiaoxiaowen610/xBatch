@@ -23,11 +23,22 @@ export type DiscoverTopicTag =
 
 export type QuotaBucket = 'ai_hot' | 'coding_tools' | 'github_oss' | 'benefit' | 'tutorial_prompt';
 
+export type DiscoverRoute = 'agent' | 'video' | 'indie' | 'growth';
+export type DiscoverRouteFilter = 'all' | DiscoverRoute;
+
+export const DISCOVER_ROUTES: { id: DiscoverRoute; label: string; hint: string }[] = [
+  { id: 'agent', label: '模型与 Agent', hint: '拆解大模型、Agent 与 Skills' },
+  { id: 'video', label: 'AI 视频', hint: 'AI 视频与生图工作流' },
+  { id: 'indie', label: '独立开发', hint: '用 AI 构建产品、独立开发' },
+  { id: 'growth', label: '内容增长', hint: '内容营销、分发与增长复盘' },
+];
+
 export interface DiscoverCandidate {
   id: string;
   eventId: string;
   bucket: QuotaBucket;
   channels: Exclude<DiscoverChannel, '为你推荐'>[];
+  route?: DiscoverRoute;
   title: string;
   shortTitle: string;
   summary: string;
@@ -62,6 +73,33 @@ export interface HotRankEntry {
   title: string;
   heat: number;
   url: string;
+}
+
+const VIDEO_PATTERN = /视频|Sora|Veo|分镜|ComfyUI|Runway|Kling|可灵|Seedance|Midjourney|生图|绘图|图像生成|配音|ElevenLabs|video generation|text-to-video|image generation/i;
+const GROWTH_PATTERN = /增长|营销|涨粉|流量|运营|内容分发|SEO|growth|marketing|newsletter|audience|distribution|retention/i;
+const INDIE_PATTERN = /独立开发|变现|出海|SaaS|MVP|side project|indie|founder|startup|创业|上线产品|Product Hunt/i;
+
+export function routeOfCandidate(candidate: Pick<DiscoverCandidate, 'route' | 'title' | 'summary' | 'topicTag'>): DiscoverRoute {
+  if (candidate.route) return candidate.route;
+  const text = `${candidate.title} ${candidate.summary}`;
+  if (VIDEO_PATTERN.test(text)) return 'video';
+  if (GROWTH_PATTERN.test(text)) return 'growth';
+  if (INDIE_PATTERN.test(text)) return 'indie';
+  if (candidate.topicTag === '视频制作' || candidate.topicTag === '绘图') return 'video';
+  if (candidate.topicTag === '建站') return 'indie';
+  if (candidate.topicTag === '写作') return 'growth';
+  return 'agent';
+}
+
+export function countByRoute(candidates: DiscoverCandidate[]): Record<DiscoverRoute, number> {
+  const counts: Record<DiscoverRoute, number> = { agent: 0, video: 0, indie: 0, growth: 0 };
+  const seenEvents = new Set<string>();
+  for (const item of candidates) {
+    if (seenEvents.has(item.eventId)) continue;
+    seenEvents.add(item.eventId);
+    counts[routeOfCandidate(item)] += 1;
+  }
+  return counts;
 }
 
 export const DISCOVER_CHANNELS: DiscoverChannel[] = [
@@ -426,6 +464,7 @@ export function buildHotRankList(candidates: DiscoverCandidate[]): HotRankEntry[
 
 export interface DiscoverFilterOptions {
   channel: DiscoverChannel;
+  route?: DiscoverRouteFilter;
   topicTag: DiscoverTopicTag;
   source: string;
   dayGroup: string;
@@ -467,9 +506,19 @@ export function selectDiscoverCandidates(
     deduped.push(item);
   }
 
+  const routeActive = options.route !== undefined && options.route !== 'all';
   let pool: DiscoverCandidate[];
   if (options.showIgnored) {
     pool = deduped.filter((item) => options.mutedIds.has(item.id) && !isCandidateExpired(item));
+  } else if (options.channel === '为你推荐' && routeActive) {
+    // Manually chosen route lists every live item of that route (one per event) instead of the 12-slot daily quota
+    const usedEvents = new Set<string>();
+    pool = deduped.filter((item) => {
+      if (options.mutedIds.has(item.id) || isCandidateExpired(item)) return false;
+      if (usedEvents.has(item.eventId)) return false;
+      usedEvents.add(item.eventId);
+      return true;
+    });
   } else if (options.channel === '为你推荐') {
     // Enforce daily 12-item target (3+3+2+2+2), 1 slot per event, NO backfilling for ignored or expired items
     const usedEvents = new Set<string>();
@@ -503,6 +552,7 @@ export function selectDiscoverCandidates(
 
   const keyword = options.keyword.trim().toLowerCase();
   return pool.filter((item) => {
+    if (routeActive && routeOfCandidate(item) !== options.route) return false;
     if (options.topicTag !== '全部' && item.topicTag !== options.topicTag) return false;
     if (options.source && item.source !== options.source) return false;
     if (options.dayGroup && item.dayGroup !== options.dayGroup) return false;
