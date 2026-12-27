@@ -24,6 +24,7 @@ export function draftTitle(draft: Pick<Draft, 'title' | 'body'>) {
 
 export function plainText(markdown: string) {
   return markdown
+    .replace(/```[^\n]*\n([\s\S]*?)```/g, '$1')
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/\*\*([^*\n]+)\*\*/g, '$1')
     .replace(/`([^`]+)`/g, '$1')

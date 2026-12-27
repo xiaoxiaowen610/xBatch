@@ -1,13 +1,18 @@
 import { useState, type ReactNode } from 'react';
-import { AlertCircle, CalendarDays, CloudCheck, CloudOff, FilePenLine, History, LoaderCircle, PanelLeft, Plus, RefreshCw, Send, Settings, WifiOff } from 'lucide-react';
+import { AlertCircle, CalendarDays, CloudCheck, CloudOff, Compass, FilePenLine, History, Lightbulb, LoaderCircle, PanelLeft, Plus, RefreshCw, Send, Settings, WifiOff, Zap } from 'lucide-react';
 import type { Page, SaveState, SessionInfo } from '../types';
 
 const navigation: { id: Page; label: string; icon: typeof CalendarDays }[] = [
   { id: 'today', label: '今天', icon: CalendarDays },
+  { id: 'discover', label: '发现', icon: Compass },
+  { id: 'ideas', label: '灵感', icon: Lightbulb },
   { id: 'editor', label: '创作', icon: FilePenLine },
   { id: 'queue', label: '待发布', icon: Send },
   { id: 'records', label: '记录', icon: History },
 ];
+
+const mobileLeftNav = navigation.filter((item) => item.id === 'today' || item.id === 'discover');
+const mobileRightNav = navigation.filter((item) => item.id === 'ideas' || item.id === 'queue');
 
 export function Logo() {
   return <svg className="brand-mark" width="31" height="31" viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M1 5h9.5L18 16.5l-5.2 7.1z" fill="currentColor" /><path d="m34 31-9.5-.1L18 21l5.3-7.6L35 31z" fill="currentColor" /><path d="M23.2 4H34L12.8 32H2z" fill="#305ff5" /></svg>;
@@ -30,6 +35,7 @@ export function SaveStatus({ state, online, compact = false }: { state: SaveStat
 interface ShellProps {
   children: ReactNode;
   page: Page;
+  ideaCount?: number;
   queueCount: number;
   recordCount: number;
   saveState: SaveState;
@@ -37,14 +43,15 @@ interface ShellProps {
   session: SessionInfo | null;
   onNavigate: (page: Page) => void;
   onNew: () => void;
+  onQuickCapture?: () => void;
   onAccount: () => void;
 }
 
-export function Shell({ children, page, queueCount, recordCount, saveState, online, session, onNavigate, onNew, onAccount }: ShellProps) {
+export function Shell({ children, page, ideaCount = 0, queueCount, recordCount, saveState, online, session, onNavigate, onNew, onQuickCapture, onAccount }: ShellProps) {
   const [collapsed, setCollapsed] = useState(false);
   const navLink = (item: typeof navigation[number], mobile = false) => {
     const Icon = item.icon;
-    const count = item.id === 'queue' ? queueCount : item.id === 'records' ? recordCount : 0;
+    const count = item.id === 'ideas' ? ideaCount : item.id === 'queue' ? queueCount : item.id === 'records' ? recordCount : 0;
     return <a key={`${mobile}-${item.id}`} href={`#${item.id}`} className={`${mobile ? 'mobile-nav-link' : 'nav-item'} ${page === item.id ? 'current' : ''}`} aria-current={page === item.id ? 'page' : undefined} onClick={(event) => { event.preventDefault(); onNavigate(item.id); }}><Icon size={mobile ? 20 : 18} /><span>{item.label}</span>{!mobile && count > 0 && <span className="nav-count">{count}</span>}</a>;
   };
 
@@ -55,11 +62,11 @@ export function Shell({ children, page, queueCount, recordCount, saveState, onli
       <button className="new-draft-button" onClick={onNew}><Plus size={17} /><span>新建创作</span></button>
       <span className="side-caption">工作空间</span>
       <nav aria-label="主导航">{navigation.map((item) => navLink(item))}</nav>
-      <div className="sidebar-note"><span className="eyebrow">当前阶段 · P0</span><p>电脑备稿，手机取稿。<br />复制后到 X 手动发布。</p></div>
+      <div className="sidebar-note"><span className="eyebrow">首版闭环 · P0–P4</span><p>热点挑题，随手存灵感。<br />电脑备稿，手机通勤发布。</p></div>
       <div className="sidebar-footer"><button className="account-button" onClick={onAccount}><span className="avatar">{session?.email?.slice(0, 1).toUpperCase() || 'XB'}</span><span className="account-copy"><strong>{session?.email || '私人工作区'}</strong><SaveStatus state={saveState} online={online} /></span><Settings size={16} /></button></div>
     </aside>
-    <header className="phone-header"><a className="brand" href="#today" onClick={(event) => { event.preventDefault(); onNavigate('today'); }}><Logo /><strong>X Batch</strong></a><div className="row"><SaveStatus state={saveState} online={online} compact /><button className="icon-button" onClick={onAccount} aria-label="账号与同步设置"><Settings size={19} /></button></div></header>
+    <header className="phone-header"><a className="brand" href="#today" onClick={(event) => { event.preventDefault(); onNavigate('today'); }}><Logo /><strong>X Batch</strong></a><div className="row"><SaveStatus state={saveState} online={online} compact />{onQuickCapture && <button className="icon-button" onClick={onQuickCapture} aria-label="快速记录灵感" title="快速记录灵感"><Zap size={18} /></button>}<button className="icon-button" onClick={onAccount} aria-label="账号与同步设置"><Settings size={19} /></button></div></header>
     <main id="main-content" className="main"><div className="page-container">{children}</div></main>
-    <nav className="mobile-nav" aria-label="移动导航">{navigation.slice(0, 2).map((item) => navLink(item, true))}<button className="mobile-create" onClick={onNew} aria-label="新建创作"><Plus size={24} /></button>{navigation.slice(2).map((item) => navLink(item, true))}</nav>
+    <nav className="mobile-nav" aria-label="移动导航">{mobileLeftNav.map((item) => navLink(item, true))}<button className="mobile-create" onClick={onNew} aria-label="新建创作"><Plus size={24} /></button>{mobileRightNav.map((item) => navLink(item, true))}</nav>
   </div>;
 }

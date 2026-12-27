@@ -1,5 +1,24 @@
 import { createClient } from '@supabase/supabase-js';
-import type { Asset, Draft, DraftOperation, Publication, PublicationOperation, SessionInfo, SyncOperation } from '../types';
+import type { Entry, EntryRow } from './routine';
+import type {
+  Asset,
+  BenefitDetails,
+  Draft,
+  DraftOperation,
+  Material,
+  MaterialCategory,
+  MaterialOperation,
+  Publication,
+  PublicationOperation,
+  SessionInfo,
+  SyncOperation,
+  Topic,
+  TopicMaterial,
+  TopicMaterialOperation,
+  TopicOperation,
+  TopicSection,
+  XResearchNote,
+} from '../types';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -24,6 +43,7 @@ interface DraftRow {
   kind: 'short' | 'long';
   status: 'draft' | 'ready';
   asset_ids: string[];
+  material_ids?: string[];
   version: number;
   updated_at: string;
   created_at: string;
@@ -46,11 +66,101 @@ interface PublicationRow {
 
 interface AssetRow {
   id: string;
-  draft_id: string;
+  draft_id: string | null;
+  material_id?: string | null;
   storage_path: string;
   mime_type: string;
   name: string;
   created_at: string;
+}
+
+interface MaterialRow {
+  id: string;
+  discover_id: string;
+  title: string;
+  body: string;
+  url: string;
+  normalized_url: string;
+  source: string;
+  author: string;
+  category: MaterialCategory;
+  topic_tag: string;
+  asset_ids: string[];
+  benefit: BenefitDetails | null;
+  x_research: XResearchNote | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+interface TopicRow {
+  id: string;
+  title: string;
+  summary: string;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+interface TopicMaterialRow {
+  id: string;
+  topic_id: string;
+  material_id: string;
+  section: TopicSection;
+  note: string;
+  position: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+function fromMaterialRow(row: MaterialRow): Material {
+  return {
+    id: row.id,
+    ...(row.discover_id ? { discoverId: row.discover_id } : {}),
+    title: row.title,
+    body: row.body,
+    url: row.url,
+    normalizedUrl: row.normalized_url,
+    source: row.source,
+    author: row.author,
+    category: row.category,
+    topicTag: row.topic_tag,
+    assetIds: row.asset_ids || [],
+    ...(row.benefit ? { benefit: row.benefit } : {}),
+    ...(row.x_research ? { xResearch: row.x_research } : {}),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    ...(row.deleted_at ? { deletedAt: row.deleted_at } : {}),
+    synced: true,
+  };
+}
+
+function fromTopicRow(row: TopicRow): Topic {
+  return {
+    id: row.id,
+    title: row.title,
+    summary: row.summary,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    ...(row.deleted_at ? { deletedAt: row.deleted_at } : {}),
+    synced: true,
+  };
+}
+
+function fromTopicMaterialRow(row: TopicMaterialRow): TopicMaterial {
+  return {
+    id: row.id,
+    topicId: row.topic_id,
+    materialId: row.material_id,
+    section: row.section,
+    note: row.note,
+    position: row.position,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    ...(row.deleted_at ? { deletedAt: row.deleted_at } : {}),
+    synced: true,
+  };
 }
 
 function fromDraftRow(row: DraftRow): Draft {
@@ -62,6 +172,7 @@ function fromDraftRow(row: DraftRow): Draft {
     kind: row.kind,
     status: row.status,
     assetIds: row.asset_ids || [],
+    ...(row.material_ids?.length ? { materialIds: row.material_ids } : {}),
     version: Number(row.version),
     localRevision: 1,
     queuedRevision: 1,
@@ -121,7 +232,8 @@ export async function signOutCloud() {
 
 async function pushDraft(session: SessionInfo, operation: DraftOperation) {
   const { draft } = operation;
-  const { data, error } = await supabase!.rpc('save_draft', {
+  const { data, error } = await supabase!.rpc(draft.materialIds?.length ? 'save_sourced_draft' : 'save_draft', {
+    ...(draft.materialIds?.length ? { p_material_ids: draft.materialIds } : {}),
     p_operation_id: operation.operationId,
     p_draft_id: draft.id,
     p_base_version: operation.baseVersion,
@@ -152,14 +264,88 @@ async function pushAsset(session: SessionInfo, asset: Asset) {
     upsert: true,
   });
   if (uploadError) throw uploadError;
-  const { error } = await supabase!.from('assets').upsert({
+  const payload: Record<string, unknown> = {
     id: asset.id,
     owner_id: session.userId,
-    draft_id: asset.draftId,
+    draft_id: asset.draftId || null,
     storage_path: path,
     mime_type: asset.mimeType,
     name: asset.name,
     created_at: asset.createdAt,
+  };
+  if (asset.materialId) payload.material_id = asset.materialId;
+  const { error } = await supabase!.from('assets').upsert(payload, { onConflict: 'id' });
+  if (error) throw error;
+}
+
+async function pushMaterial(session: SessionInfo, operation: MaterialOperation) {
+  const { material } = operation;
+  const { error } = await supabase!.from('materials').upsert({
+    id: material.id,
+    owner_id: session.userId,
+    discover_id: material.discoverId || '',
+    title: material.title,
+    body: material.body,
+    url: material.url,
+    normalized_url: material.normalizedUrl,
+    source: material.source,
+    author: material.author,
+    category: material.category,
+    topic_tag: material.topicTag,
+    asset_ids: material.assetIds,
+    benefit: material.benefit || null,
+    x_research: material.xResearch || null,
+    created_at: material.createdAt,
+    updated_at: material.updatedAt,
+    deleted_at: material.deletedAt || null,
+  }, { onConflict: 'id' });
+  if (error) {
+    const isUrlDuplicate = material.normalizedUrl
+      && !material.deletedAt
+      && (error.code === '23505' || Boolean(error.message?.includes('materials_owner_normalized_url_idx')));
+    if (isUrlDuplicate) {
+      const { data, error: lookupError } = await supabase!
+        .from('materials')
+        .select('*')
+        .eq('owner_id', session.userId)
+        .eq('normalized_url', material.normalizedUrl)
+        .is('deleted_at', null)
+        .maybeSingle();
+      if (!lookupError && data) {
+        return { deduplicatedMaterial: fromMaterialRow(data as MaterialRow) };
+      }
+    }
+    throw error;
+  }
+}
+
+async function pushTopic(session: SessionInfo, operation: TopicOperation) {
+  const { topic } = operation;
+  const { error } = await supabase!.from('topics').upsert({
+    id: topic.id,
+    owner_id: session.userId,
+    title: topic.title,
+    summary: topic.summary,
+    created_at: topic.createdAt,
+    updated_at: topic.updatedAt,
+    deleted_at: topic.deletedAt || null,
+  }, { onConflict: 'id' });
+  if (error) throw error;
+}
+
+async function pushTopicMaterial(session: SessionInfo, operation: TopicMaterialOperation) {
+  const { topicMaterial } = operation;
+  const { error } = await supabase!.from('topic_materials').upsert({
+    id: topicMaterial.id,
+    owner_id: session.userId,
+    topic_id: topicMaterial.topicId,
+    material_id: topicMaterial.materialId,
+    section: topicMaterial.section,
+    note: topicMaterial.note,
+    position: topicMaterial.position,
+    created_at: topicMaterial.createdAt,
+    updated_at: topicMaterial.updatedAt,
+    deleted_at: topicMaterial.deletedAt || null,
   }, { onConflict: 'id' });
   if (error) throw error;
 }
@@ -189,6 +375,9 @@ async function pushPublication(operation: PublicationOperation) {
 export async function pushOperation(session: SessionInfo, operation: SyncOperation) {
   if (operation.entity === 'draft') return pushDraft(session, operation);
   if (operation.entity === 'asset') return pushAsset(session, operation.asset);
+  if (operation.entity === 'material') return pushMaterial(session, operation);
+  if (operation.entity === 'topic') return pushTopic(session, operation);
+  if (operation.entity === 'topic_material') return pushTopicMaterial(session, operation);
   return pushPublication(operation);
 }
 
@@ -204,17 +393,44 @@ export interface RemoteAssetFailure {
   message: string;
 }
 
+function isMissingTable(error: { code?: string; message?: string } | null) {
+  if (!error) return false;
+  return error.code === '42P01' || error.code === 'PGRST205' || Boolean(error.message?.includes('does not exist'));
+}
+
+export async function pushEntry(entry: Entry): Promise<EntryRow> {
+  const { data, error } = await supabase!.rpc('save_creator_entry', {
+    p_key: entry.entry_key, p_base: entry.base, p_change: entry.change_id, p_value: entry.value,
+  });
+  if (error) throw new Error('排期或复盘上传失败，已保存到本机。请检查 P3 迁移。' + error.message);
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row || row.entry_key !== entry.entry_key) throw new Error('排期或复盘未收到保存回执。');
+  return row as EntryRow;
+}
+
 export async function fetchRemoteWorkspace(session: SessionInfo, knownAssetIds: ReadonlySet<string> = new Set()) {
-  const [draftResult, publicationResult, assetResult] = await Promise.all([
+  const [draftResult, publicationResult, assetResult, materialResult, topicResult, topicMaterialResult, entryResult] = await Promise.all([
     supabase!.from('drafts').select('*').eq('owner_id', session.userId),
     supabase!.from('publications').select('*').eq('owner_id', session.userId),
     supabase!.from('assets').select('*').eq('owner_id', session.userId),
+    supabase!.from('materials').select('*').eq('owner_id', session.userId),
+    supabase!.from('topics').select('*').eq('owner_id', session.userId),
+    supabase!.from('topic_materials').select('*').eq('owner_id', session.userId),
+    supabase!.from('creator_entries').select('entry_key,change_id,value').eq('owner_id', session.userId),
   ]);
+  if (entryResult.error && !isMissingTable(entryResult.error)) throw entryResult.error;
   if (draftResult.error) throw draftResult.error;
   if (publicationResult.error) throw publicationResult.error;
   if (assetResult.error) throw assetResult.error;
+  if (materialResult.error && !isMissingTable(materialResult.error)) throw materialResult.error;
+  if (topicResult.error && !isMissingTable(topicResult.error)) throw topicResult.error;
+  if (topicMaterialResult.error && !isMissingTable(topicMaterialResult.error)) throw topicMaterialResult.error;
+
   const drafts = (draftResult.data as DraftRow[]).map(fromDraftRow);
   const publications = (publicationResult.data as PublicationRow[]).map(fromPublicationRow);
+  const materials = ((materialResult.data || []) as MaterialRow[]).map(fromMaterialRow);
+  const topics = ((topicResult.data || []) as TopicRow[]).map(fromTopicRow);
+  const topicMaterials = ((topicMaterialResult.data || []) as TopicMaterialRow[]).map(fromTopicMaterialRow);
   const missingRows = (assetResult.data as AssetRow[]).filter((row) => !knownAssetIds.has(row.id));
   const assets: Asset[] = [];
   const assetErrors: RemoteAssetFailure[] = [];
@@ -225,12 +441,21 @@ export async function fetchRemoteWorkspace(session: SessionInfo, knownAssetIds: 
         assetErrors.push({ id: row.id, name: row.name, message: error?.message || '配图下载失败' });
         return;
       }
-      assets.push({ id: row.id, draftId: row.draft_id, blob: data, mimeType: row.mime_type, name: row.name, createdAt: row.created_at, synced: true });
+      assets.push({
+        id: row.id,
+        draftId: row.draft_id || '',
+        ...(row.material_id ? { materialId: row.material_id } : {}),
+        blob: data,
+        mimeType: row.mime_type,
+        name: row.name,
+        createdAt: row.created_at,
+        synced: true,
+      });
     } catch (reason) {
       assetErrors.push({ id: row.id, name: row.name, message: reason instanceof Error ? reason.message : '配图下载失败' });
     }
   }));
-  return { drafts, publications, assets, assetErrors };
+  return { drafts, publications, assets, assetErrors, materials, topics, topicMaterials, entries: (entryResult.data || []) as EntryRow[] };
 }
 
 export async function updatePublicationUrl(session: SessionInfo, id: string, postUrl: string) {

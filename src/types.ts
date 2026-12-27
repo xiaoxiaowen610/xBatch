@@ -10,6 +10,7 @@ export interface Draft {
   kind: DraftKind;
   status: DraftStatus;
   assetIds: string[];
+  materialIds?: string[];
   version: number;
   localRevision: number;
   queuedRevision: number;
@@ -20,6 +21,7 @@ export interface Draft {
 export interface Asset {
   id: string;
   draftId: string;
+  materialId?: string;
   blob: Blob;
   mimeType: string;
   name: string;
@@ -66,7 +68,97 @@ export interface PublicationOperation {
   publication: Publication;
 }
 
-export type SyncOperation = DraftOperation | AssetOperation | PublicationOperation;
+export type MaterialCategory = 'idea' | 'tutorial' | 'opensource' | 'benefit' | 'prompt' | 'link';
+export type TopicSection = 'viewpoint' | 'hypothesis' | 'evidence' | 'question';
+
+export interface BenefitDetails {
+  officialUrl: string;
+  regionAccount: string;
+  costRenewal: string;
+  claimLimit: string;
+  verifiedAt: string;
+  expiresAt: string;
+}
+
+export interface XResearchNote {
+  query: string;
+  postUrls: string[];
+  unansweredQuestions: string;
+  personalNote: string;
+  updatedAt: string;
+}
+
+export interface Material {
+  id: string;
+  discoverId?: string;
+  title: string;
+  body: string;
+  url: string;
+  normalizedUrl: string;
+  source: string;
+  author: string;
+  category: MaterialCategory;
+  topicTag: string;
+  assetIds: string[];
+  benefit?: BenefitDetails;
+  xResearch?: XResearchNote;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string;
+  synced?: boolean;
+}
+
+export interface Topic {
+  id: string;
+  title: string;
+  summary: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string;
+  synced?: boolean;
+}
+
+export interface TopicMaterial {
+  id: string;
+  topicId: string;
+  materialId: string;
+  section: TopicSection;
+  note: string;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string;
+  synced?: boolean;
+}
+
+export interface MaterialOperation {
+  operationId: string;
+  entity: 'material';
+  queuedAt: string;
+  material: Material;
+}
+
+export interface TopicOperation {
+  operationId: string;
+  entity: 'topic';
+  queuedAt: string;
+  topic: Topic;
+}
+
+export interface TopicMaterialOperation {
+  operationId: string;
+  entity: 'topic_material';
+  queuedAt: string;
+  topicMaterial: TopicMaterial;
+}
+
+export type SyncOperation =
+  | DraftOperation
+  | AssetOperation
+  | PublicationOperation
+  | MaterialOperation
+  | TopicOperation
+  | TopicMaterialOperation;
 
 export interface DraftConflict {
   id: string;
@@ -92,6 +184,12 @@ export interface PublishHold {
   body: string;
   postUrl: string;
   publishedAt: string;
+}
+
+export interface IdeasWorkspaceData {
+  materials: Material[];
+  topics: Topic[];
+  topicMaterials: TopicMaterial[];
 }
 
 export interface SessionInfo {

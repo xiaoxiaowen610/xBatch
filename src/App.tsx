@@ -1,19 +1,32 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, ArrowLeft, Compass } from 'lucide-react';
 import { AccountModal } from './components/AccountModal';
 import { ConflictModal } from './components/ConflictModal';
 import { ManualCopyModal } from './components/ManualCopyModal';
+import { MergeResearchModal, type MergeableSourceItem } from './components/MergeResearchModal';
+import { Modal } from './components/Modal';
 import { PublishModal } from './components/PublishModal';
+import { QuickCaptureModal } from './components/QuickCaptureModal';
 import { Shell } from './components/Shell';
+import { TopicDetailModal } from './components/TopicDetailModal';
+import { TopicLongformModal } from './components/TopicLongformModal';
+import { XResearchModal, type XResearchTarget } from './components/XResearchModal';
 import { useWorkspace } from './hooks/useWorkspace';
-import { fullText, plainText } from './lib/drafts';
+import type { DiscoverCandidate } from './lib/discover';
+import { dateKey, defaultPlan, inventoryFor, type Plan } from './lib/planner';
+import { readiness } from './lib/routine';
+import { EntryConflict } from './components/EntryConflict';
+import { draftTitle, newDraft, fullText, plainText } from './lib/drafts';
+import { isBenefitExpired, normalizeMaterialUrl } from './lib/materials';
+import { DiscoverPage } from './pages/DiscoverPage';
 import { EditorPage } from './pages/EditorPage';
+import { IdeasPage } from './pages/IdeasPage';
 import { QueuePage } from './pages/QueuePage';
 import { RecordsPage } from './pages/RecordsPage';
 import { TodayPage } from './pages/TodayPage';
-import type { Draft, Page, PublishHold } from './types';
+import type { Draft, Material, Page, PublishHold, Topic, TopicSection } from './types';
 
-const pages: Page[] = ['today', 'editor', 'queue', 'records'];
+const pages: Page[] = ['today', 'discover', 'ideas', 'editor', 'queue', 'records'];
 
 function readPreference(key: string) {
   try { return localStorage.getItem(key) || ''; } catch { return ''; }
@@ -28,6 +41,42 @@ function routeFromHash(): Page | 'not-found' {
   return !route ? 'today' : pages.includes(route as Page) ? route as Page : 'not-found';
 }
 
+function candidateToMergeItem(candidate: DiscoverCandidate, saved?: Material): MergeableSourceItem {
+  return {
+    key: saved?.id || candidate.id,
+    discoverId: candidate.id,
+    existingMaterialId: saved?.id,
+    title: saved?.title || candidate.title,
+    body: saved?.body || `${candidate.summary}\n建议角度：${candidate.angle}`,
+    url: saved?.url || candidate.url,
+    source: saved?.source || candidate.source,
+    author: saved?.author || candidate.author,
+    category: saved?.category || candidate.category,
+    topicTag: saved?.topicTag || candidate.topicTag,
+    assetIds: saved?.assetIds || [],
+    benefit: saved?.benefit || candidate.benefit,
+    xResearch: saved?.xResearch,
+  };
+}
+
+function materialToMergeItem(material: Material): MergeableSourceItem {
+  return {
+    key: material.id,
+    discoverId: material.discoverId,
+    existingMaterialId: material.id,
+    title: material.title,
+    body: material.body,
+    url: material.url,
+    source: material.source,
+    author: material.author,
+    category: material.category,
+    topicTag: material.topicTag,
+    assetIds: material.assetIds,
+    benefit: material.benefit,
+    xResearch: material.xResearch,
+  };
+}
+
 export default function App() {
   const workspace = useWorkspace();
   const [page, setPage] = useState<Page | 'not-found'>(routeFromHash);
@@ -36,8 +85,36 @@ export default function App() {
   const [accountOpen, setAccountOpen] = useState(false);
   const [manualCopy, setManualCopy] = useState('');
   const [publishing, setPublishing] = useState<{ draft: Draft; intentId: string; initialHold: PublishHold | null } | null>(null);
+  const [captureState, setCaptureState] = useState<{ mode: 'capture' | 'import'; material?: Material | null; topicTitle?: string } | null>(null);
+  const [activeTopicId, setActiveTopicId] = useState<string | null>(null);
+  const [longformTopic, setLongformTopic] = useState<Topic | null>(null);
+  const [creatingTopic, setCreatingTopic] = useState(false);
+  const [newTopicTitle, setNewTopicTitle] = useState('');
+  const [newTopicSummary, setNewTopicSummary] = useState('');
+  const [xResearchTarget, setXResearchTarget] = useState<XResearchTarget | null>(null);
+  const [mergeItems, setMergeItems] = useState<MergeableSourceItem[] | null>(null);
   const [toast, setToast] = useState('');
+
+  const plan = useMemo(() => (workspace.entries.plan?.value as Plan | undefined) || defaultPlan(), [workspace.entries.plan]);
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    const tick = () => setClock(new Date());
+    const interval = window.setInterval(tick, 30_000);
+    window.addEventListener('focus', tick);
+    return () => { window.clearInterval(interval); window.removeEventListener('focus', tick); };
+  }, []);
+  const day = dateKey(clock, plan.timeZone);
+  const { blockReasons, expiresAt } = useMemo(() =>
+    readiness(workspace.drafts, workspace.materials, workspace.assets, day, plan.timeZone),
+  [workspace.drafts, workspace.materials, workspace.assets, day, plan.timeZone]);
+  const pendingEntry = Object.values(workspace.entries).find((entry) => entry.conflict);
+  const planner = {
+    plan, blockReasons, expiresAt, now: clock,
+    onPlan: (next: Plan) => workspace.saveEntry('plan', next),
+  };
+
   const selected = workspace.drafts.find((draft) => draft.id === selectedId);
+  const activeTopic = activeTopicId ? workspace.topics.find((item) => item.id === activeTopicId) || null : null;
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -56,35 +133,30 @@ export default function App() {
     return () => window.removeEventListener('hashchange', change);
   }, []);
 
+  const openDraftInEditor = useCallback((draftId: string) => {
+    setSelectedId(draftId);
+    writePreference('xbatch.lastDraft', draftId);
+    navigate('editor');
+  }, [navigate]);
+
   const handleNew = useCallback(async () => {
     try {
       const draft = await workspace.createDraft();
-      setSelectedId(draft.id);
-      writePreference('xbatch.lastDraft', draft.id);
-      navigate('editor');
+      openDraftInEditor(draft.id);
     } catch {
       workspace.setError('无法创建本机稿件，请检查浏览器存储权限和可用空间');
     }
-  }, [workspace.createDraft, workspace.setError, navigate]);
+  }, [workspace.createDraft, workspace.setError, openDraftInEditor]);
 
   const handleNavigate = useCallback((next: Page) => {
     if (next === 'editor' && !selectedId) {
       const latest = workspace.drafts[0];
-      if (latest) {
-        setSelectedId(latest.id);
-        writePreference('xbatch.lastDraft', latest.id);
-        navigate('editor');
-      } else void handleNew();
+      if (latest) openDraftInEditor(latest.id);
+      else void handleNew();
       return;
     }
     navigate(next);
-  }, [selectedId, workspace.drafts, handleNew, navigate]);
-
-  const handleEdit = useCallback((id: string) => {
-    setSelectedId(id);
-    writePreference('xbatch.lastDraft', id);
-    navigate('editor');
-  }, [navigate]);
+  }, [selectedId, workspace.drafts, handleNew, navigate, openDraftInEditor]);
 
   const setActive = useCallback((id: string) => {
     setActiveIdState(id);
@@ -93,12 +165,28 @@ export default function App() {
     showToast('已设为今天的下一条');
   }, [navigate, showToast]);
 
-  const copyDraft = useCallback(async (draft: Draft) => {
-    const text = plainText(fullText(draft));
+  const saveVariant = async (drafts: Draft[], title: string, body: string, kind: Draft['kind']) => {
+    const sources = [...new Set(drafts.flatMap((d) => d.materialIds || []))];
+    const images = [...new Set(drafts.flatMap((d) => d.assetIds))];
+    const saved = await workspace.saveDraft({
+      ...newDraft(), title, body, kind, topic: drafts[0].topic, assetIds: images.slice(0, 4),
+      ...(sources.length ? { materialIds: sources } : {}),
+    });
+    openDraftInEditor(saved.id);
+    showToast(images.length > 4 ? '已带入前 4 张图，其余保留在原稿中' : '已另存为新稿，原稿保留');
+  };
+
+  const copyDraft = useCallback(async (draft: Draft, markdown = false) => {
+    const raw = fullText(draft);
+    const text = markdown ? raw : plainText(raw);
     if (!text.trim()) return showToast('请先输入正文');
+    const lostRichSyntax = !markdown && (/```/.test(raw) || /\[[^\]]+\]\(https?:\/\/[^)]+\)/.test(raw));
+    const message = lostRichSyntax
+      ? '正文已复制（纯文本已去除代码块与链接标记，完整格式请点复制 Markdown）'
+      : '正文已复制';
     try {
       await navigator.clipboard.writeText(text);
-      showToast('正文已复制');
+      showToast(message);
     } catch {
       const textarea = document.createElement('textarea');
       textarea.value = text;
@@ -109,13 +197,14 @@ export default function App() {
       let copied = false;
       try { copied = document.execCommand('copy'); } catch { copied = false; }
       textarea.remove();
-      if (copied) showToast('正文已复制');
+      if (copied) showToast(message);
       else setManualCopy(text);
     }
   }, [showToast]);
 
   const handleConfirm = useCallback(async (draft: Draft) => {
     if (!draft.body.trim()) return showToast('请先输入正文');
+    if (blockReasons[draft.id]) return showToast(blockReasons[draft.id]);
     const existing = workspace.publications.find((publication) => publication.draftId === draft.id);
     if (existing) {
       showToast('这份稿件已有发布记录，不会重复计数');
@@ -129,7 +218,7 @@ export default function App() {
     } catch {
       showToast('无法打开发布确认，请检查本机存储后重试');
     }
-  }, [workspace.publications, workspace.getPublishIntent, workspace.getPublishHold, navigate, showToast]);
+  }, [blockReasons, workspace.publications, workspace.getPublishIntent, workspace.getPublishHold, navigate, showToast]);
 
   const holdPublication = useCallback(async (hold: PublishHold) => {
     await workspace.savePublishHold(hold);
@@ -137,25 +226,543 @@ export default function App() {
   }, [workspace.savePublishHold, showToast]);
 
   const confirmPublication = useCallback(async (draft: Draft, body: string, url: string, publishedAt: string, intentId: string) => {
+    const reason = readiness([{ ...draft, body }], workspace.materials, workspace.assets, dateKey(new Date(), plan.timeZone), plan.timeZone).blockReasons[draft.id];
+    if (reason) throw new Error(reason);
     const publication = await workspace.confirmPublication(draft, body, url, publishedAt, intentId);
     setPublishing(null);
-    showToast('已记录 1 条主帖，正文和配图快照已留存');
+    showToast(publication.draftId !== draft.id ? '该原帖已有发布记录，未重复计数' : '已记录 1 条主帖，正文和配图快照已留存');
     navigate('records');
     return publication;
-  }, [workspace.confirmPublication, navigate, showToast]);
+  }, [workspace.confirmPublication, workspace.materials, workspace.assets, plan.timeZone, navigate, showToast]);
+
+  const handleCollectCandidate = useCallback(async (candidate: DiscoverCandidate) => {
+    const result = await workspace.saveMaterial({
+      discoverId: candidate.id,
+      title: candidate.title,
+      body: `${candidate.summary}\n创作角度：${candidate.angle}`,
+      url: candidate.url,
+      source: candidate.source,
+      author: candidate.author,
+      category: candidate.category,
+      topicTag: candidate.topicTag,
+      assetIds: [],
+      benefit: candidate.benefit,
+    });
+    showToast(result.duplicated ? '该线索已在灵感库中，已保留原笔记' : '已收藏到灵感收件箱');
+    return result.material;
+  }, [workspace.saveMaterial, showToast]);
+
+  const handleDraftFromMaterial = useCallback(async (material: Material) => {
+    if (isBenefitExpired(material)) {
+      showToast('这条福利资源已过期，请先核对更新有效期后再起草');
+      return;
+    }
+    try {
+      const draft = await workspace.createDraftFromMaterials([material], { topicTitle: material.topicTag });
+      openDraftInEditor(draft.id);
+      showToast('已带入出处起草');
+    } catch (reason) {
+      showToast(reason instanceof Error ? reason.message : '无法创建草稿');
+    }
+  }, [workspace.createDraftFromMaterials, openDraftInEditor, showToast]);
+
+  const handleDraftCandidate = useCallback(async (candidate: DiscoverCandidate, saved?: Material) => {
+    const material = saved || await handleCollectCandidate(candidate);
+    await handleDraftFromMaterial(material);
+  }, [handleCollectCandidate, handleDraftFromMaterial]);
+
+  const persistMergedMaterials = useCallback(async (params: {
+    topicTitle: string;
+    personalAddition: string;
+    section: TopicSection;
+    items: MergeableSourceItem[];
+  }) => {
+    const topic = await workspace.saveTopic({
+      title: params.topicTitle,
+      summary: params.personalAddition || undefined,
+    });
+    const savedMaterials: Material[] = [];
+    for (const item of params.items) {
+      const existing = item.existingMaterialId
+        ? workspace.materials.find((m) => m.id === item.existingMaterialId)
+        : undefined;
+      if (existing) {
+        await workspace.linkMaterialToTopic(topic.id, existing.id, params.section);
+        savedMaterials.push(existing);
+      } else {
+        const res = await workspace.saveMaterial(
+          {
+            discoverId: item.discoverId,
+            title: item.title,
+            body: item.body,
+            url: item.url,
+            source: item.source,
+            author: item.author,
+            category: item.category,
+            topicTag: params.topicTitle,
+            assetIds: item.assetIds,
+            benefit: item.benefit,
+            xResearch: item.xResearch,
+          },
+          [],
+          { topicId: topic.id, section: params.section },
+        );
+        savedMaterials.push(res.material);
+      }
+    }
+    if (params.personalAddition) {
+      const hypothesisRes = await workspace.saveMaterial(
+        {
+          title: `${params.topicTitle} · 个人判断与实测补充`,
+          body: params.personalAddition,
+          url: '',
+          source: '随手记',
+          author: '',
+          category: 'idea',
+          topicTag: params.topicTitle,
+          assetIds: [],
+        },
+        [],
+        { topicId: topic.id, section: 'hypothesis' },
+      );
+      savedMaterials.push(hypothesisRes.material);
+    }
+    return { topic, savedMaterials };
+  }, [workspace.saveTopic, workspace.materials, workspace.linkMaterialToTopic, workspace.saveMaterial]);
+
+  const relatedEditorMaterials = useMemo(() => {
+    if (selected?.materialIds?.length) return workspace.materials.filter((item) => selected.materialIds!.includes(item.id));
+    if (!selected?.topic.trim()) return [];
+    const target = selected.topic.trim().toLowerCase();
+    const matchedTopic = workspace.topics.find((t) => t.title.trim().toLowerCase() === target);
+    const linkedIds = new Set(
+      matchedTopic
+        ? workspace.topicMaterials
+          .filter((rel) => rel.topicId === matchedTopic.id && !rel.deletedAt)
+          .map((rel) => rel.materialId)
+        : [],
+    );
+    return workspace.materials.filter(
+      (m) => !m.deletedAt && (linkedIds.has(m.id) || m.topicTag.trim().toLowerCase() === target),
+    );
+  }, [selected?.materialIds, selected?.topic, workspace.materials, workspace.topicMaterials, workspace.topics]);
 
   const shellPage = page === 'not-found' ? 'today' : page;
-  const publishedIds = new Set(workspace.publications.map((publication) => publication.draftId));
-  const queueCount = workspace.drafts.filter((draft) => draft.status === 'ready' && !publishedIds.has(draft.id)).length;
+  const queueCount = inventoryFor(plan, workspace.drafts, workspace.publications, blockReasons, expiresAt, clock).length;
 
   return <>
-    <Shell page={shellPage} queueCount={queueCount} recordCount={workspace.publications.length} saveState={workspace.saveState} online={workspace.online} session={workspace.session} onNavigate={handleNavigate} onNew={() => void handleNew()} onAccount={() => setAccountOpen(true)}>
-      {!workspace.ready ? <div className="loading-workspace"><span className="loading-mark" /><h1>正在打开你的工作区</h1><p>读取本机稿件与图片…</p></div> : page === 'not-found' ? <div className="empty-state not-found"><Compass size={30} /><h1>这页不在工作台里</h1><p>链接可能已经变化，回到今天继续备稿。</p><button className="button button-primary" onClick={() => navigate('today')}><ArrowLeft size={16} />回到今天</button></div> : page === 'today' ? <TodayPage drafts={workspace.drafts} assets={workspace.assets} publications={workspace.publications} activeId={activeId} onActive={setActive} onNew={() => void handleNew()} onEdit={handleEdit} onCopy={(draft) => void copyDraft(draft)} onConfirm={(draft) => void handleConfirm(draft)} onOpenX={(draft) => { void workspace.getPublishIntent(draft.id).catch(() => showToast('无法保存发布意图，请检查本机存储')); }} onNavigateRecords={() => navigate('records')} /> : page === 'editor' ? selected ? <EditorPage key={selected.id} draft={selected} assets={workspace.assets} saveState={workspace.saveState} online={workspace.online} onSave={workspace.saveDraft} onCopy={(draft) => void copyDraft(draft)} onBack={() => navigate('today')} onNew={() => void handleNew()} onConfirm={(draft) => void handleConfirm(draft)} onToast={showToast} /> : <div className="empty-state not-found"><h1>从一条实测开始</h1><p>新建一份短帖或长文，输入会自动保存。</p><button className="button button-primary" onClick={() => void handleNew()}>新建创作</button></div> : page === 'queue' ? <QueuePage drafts={workspace.drafts} publications={workspace.publications} onNew={() => void handleNew()} onEdit={handleEdit} onCopy={(draft) => void copyDraft(draft)} onConfirm={(draft) => void handleConfirm(draft)} onActive={setActive} /> : <RecordsPage publications={workspace.publications} assets={workspace.assets} outbox={workspace.outbox} onUpdateUrl={workspace.updatePostUrl} onToast={showToast} />}
+    <Shell
+      page={shellPage}
+      ideaCount={workspace.materials.length}
+      queueCount={queueCount}
+      recordCount={workspace.publications.length}
+      saveState={workspace.saveState}
+      online={workspace.online}
+      session={workspace.session}
+      onNavigate={handleNavigate}
+      onNew={() => void handleNew()}
+      onQuickCapture={() => setCaptureState({ mode: 'capture' })}
+      onAccount={() => setAccountOpen(true)}
+    >
+      {!workspace.ready ? (
+        <div className="loading-workspace"><span className="loading-mark" /><h1>正在打开你的工作区</h1><p>读取本机稿件与灵感…</p></div>
+      ) : page === 'not-found' ? (
+        <div className="empty-state not-found"><Compass size={30} /><h1>这页不在工作台里</h1><p>链接可能已经变化，回到今天继续备稿。</p><button className="button button-primary" onClick={() => navigate('today')}><ArrowLeft size={16} />回到今天</button></div>
+      ) : page === 'today' ? (
+        <TodayPage
+          {...planner}
+          drafts={workspace.drafts}
+          assets={workspace.assets}
+          publications={workspace.publications}
+          activeId={activeId}
+          onActive={setActive}
+          onNew={() => void handleNew()}
+          onQuickCapture={() => setCaptureState({ mode: 'capture' })}
+          onEdit={openDraftInEditor}
+          onCopy={(draft) => void copyDraft(draft)}
+          onConfirm={(draft) => void handleConfirm(draft)}
+          onOpenX={(draft) => { void workspace.getPublishIntent(draft.id).catch(() => showToast('无法保存发布意图，请检查本机存储')); }}
+          onNavigateRecords={() => navigate('records')}
+        />
+      ) : page === 'discover' ? (
+        <DiscoverPage
+          signedIn={Boolean(workspace.session)}
+          materials={workspace.materials}
+          mutedIds={workspace.mutedDiscoverIds}
+          onToggleMute={workspace.toggleMuteDiscover}
+          onCollectCandidate={handleCollectCandidate}
+          onOpenXResearch={(candidate, saved) =>
+            setXResearchTarget({
+              discoverId: candidate.id,
+              existingMaterialId: saved?.id,
+              title: saved?.title || candidate.title,
+              body: saved?.body || `${candidate.summary}\n创作角度：${candidate.angle}`,
+              url: saved?.url || candidate.url,
+              source: saved?.source || candidate.source,
+              author: saved?.author || candidate.author,
+              category: saved?.category || candidate.category,
+              topicTag: saved?.topicTag || candidate.topicTag,
+              defaultQuery: candidate.query,
+              assetIds: saved?.assetIds || [],
+              benefit: saved?.benefit || candidate.benefit,
+              xResearch: saved?.xResearch,
+            })
+          }
+          onDraftCandidate={handleDraftCandidate}
+          onOpenMerge={(candidates) =>
+            setMergeItems(
+              candidates.map((cand) => {
+                const saved = workspace.materials.find(
+                  (m) => m.discoverId === cand.id || (cand.normalizedUrl && m.normalizedUrl === cand.normalizedUrl),
+                );
+                return candidateToMergeItem(cand, saved);
+              }),
+            )
+          }
+          onImportLink={() => setCaptureState({ mode: 'import' })}
+          onNewDraft={() => void handleNew()}
+          onOpenMaterial={(material) => setCaptureState({ mode: 'capture', material })}
+          onNavigateIdeas={() => navigate('ideas')}
+          onToast={showToast}
+        />
+      ) : page === 'ideas' ? (
+        <IdeasPage
+          materials={workspace.materials}
+          topics={workspace.topics}
+          topicMaterials={workspace.topicMaterials}
+          assets={workspace.assets}
+          drafts={workspace.drafts}
+          publications={workspace.publications}
+          onQuickCapture={(topicTitle) => setCaptureState({ mode: 'capture', topicTitle })}
+          onEditMaterial={(material) => setCaptureState({ mode: 'capture', material })}
+          onDeleteMaterial={workspace.deleteMaterial}
+          onOpenTopic={(topic) => setActiveTopicId(topic.id)}
+          onCreateTopic={() => {
+            setNewTopicTitle('');
+            setNewTopicSummary('');
+            setCreatingTopic(true);
+          }}
+          onOpenXResearch={(material) =>
+            setXResearchTarget({
+              discoverId: material.discoverId,
+              existingMaterialId: material.id,
+              title: material.title,
+              body: material.body,
+              url: material.url,
+              source: material.source,
+              author: material.author,
+              category: material.category,
+              topicTag: material.topicTag,
+              defaultQuery: material.topicTag || material.title,
+              assetIds: material.assetIds,
+              benefit: material.benefit,
+              xResearch: material.xResearch,
+            })
+          }
+          onDraftFromMaterial={handleDraftFromMaterial}
+          onDraftFromTopic={async (topic, items) => {
+            const draft = await workspace.createDraftFromMaterials(items, {
+              topicTitle: topic.title,
+              personalAddition: topic.summary,
+            });
+            openDraftInEditor(draft.id);
+            showToast('已整合选题素材起草');
+          }}
+          onOpenLongform={(topic) => setLongformTopic(topic)}
+          onOpenMerge={(items) => setMergeItems(items.map(materialToMergeItem))}
+          onToast={showToast}
+        />
+      ) : page === 'editor' ? (
+        selected ? (
+          <EditorPage
+            key={selected.id}
+            draft={selected}
+            assets={workspace.assets}
+            relatedMaterials={relatedEditorMaterials}
+            saveState={workspace.saveState}
+            online={workspace.online}
+            onSave={workspace.saveDraft}
+            readyBlock={blockReasons[selected.id]}
+            recentDrafts={workspace.drafts}
+            onDerive={(draft, body, title) => saveVariant([draft], title, body, 'short')}
+            onCopy={(draft, markdown) => void copyDraft(draft, markdown)}
+            onBack={() => navigate('today')}
+            onNew={() => void handleNew()}
+            onConfirm={(draft) => void handleConfirm(draft)}
+            onToast={showToast}
+          />
+        ) : (
+          <div className="empty-state not-found"><h1>从一条实测开始</h1><p>新建一份短帖或长文，输入会自动保存。</p><button className="button button-primary" onClick={() => void handleNew()}>新建创作</button></div>
+        )
+      ) : page === 'queue' ? (
+        <QueuePage {...planner}
+          onCombine={(drafts) => saveVariant(drafts, drafts[0].topic || draftTitle(drafts[0]) + ' · 合集',
+            drafts.map((d) => d.title.trim() ? '## ' + d.title.trim() + '\n\n' + d.body : d.body).join('\n\n---\n\n'), 'long')}
+          drafts={workspace.drafts} publications={workspace.publications} onNew={() => void handleNew()} onEdit={openDraftInEditor} onCopy={(draft) => void copyDraft(draft)} onConfirm={(draft) => void handleConfirm(draft)} onActive={setActive} />
+      ) : (
+        <RecordsPage plan={plan} day={day} entries={workspace.entries} onSaveEntry={workspace.saveEntry}
+          onReply={async (publication, question) => {
+            const source = workspace.drafts.find((item) => item.id === publication.draftId);
+            const next = await workspace.saveDraft({
+              ...newDraft(), topic: publication.topic, materialIds: source?.materialIds,
+              body: '有读者问，' + question + '\n\n[待补] 我的做法和结果' + (publication.postUrl ? '\n\n原帖 ' + publication.postUrl : ''),
+            });
+            openDraftInEditor(next.id);
+          }}
+          onStartExperiment={async ({ topicTitle, newAngle, hypothesis, controlGroup, sourcePostUrl, startDraft }) => {
+            const summaryLines = [
+              `新角度：${newAngle}`,
+              hypothesis && `待验证假设：${hypothesis}`,
+              controlGroup && `对照组与观察窗口：${controlGroup}`,
+            ].filter(Boolean);
+            const topic = await workspace.saveTopic({
+              title: topicTitle,
+              summary: summaryLines.join('\n'),
+            });
+            const matRes = await workspace.saveMaterial(
+              {
+                title: `${topic.title} · 下一轮实验计划`,
+                body: summaryLines.join('\n'),
+                url: sourcePostUrl || '',
+                source: '复盘立项',
+                author: '',
+                category: 'idea',
+                topicTag: topic.title,
+                assetIds: [],
+              },
+              [],
+              { topicId: topic.id, section: 'hypothesis' },
+            );
+            if (startDraft) {
+              const draft = await workspace.saveDraft({
+                ...newDraft(),
+                title: `${topic.title} · ${newAngle}`,
+                topic: topic.title,
+                materialIds: [matRes.material.id],
+                body: `${newAngle}\n\n[待补] 对照实测结果与观察数据${hypothesis ? `\n\n待验证假设：${hypothesis}` : ''}${sourcePostUrl ? `\n\n前序原帖 ${sourcePostUrl}` : ''}`,
+              });
+              openDraftInEditor(draft.id);
+              showToast('已立项下周实验并新建续篇草稿');
+            } else {
+              navigate('ideas');
+              setActiveTopicId(topic.id);
+              showToast(`已生成下周实验选题「${topic.title}」`);
+            }
+          }}
+          publications={workspace.publications} assets={workspace.assets} outbox={workspace.outbox} onUpdateUrl={workspace.updatePostUrl} onToast={showToast} />
+      )}
     </Shell>
+
     {workspace.error && <div className="error-banner" role="alert"><AlertCircle size={17} /><span>{workspace.error}</span><button onClick={() => workspace.setError('')}>关闭</button></div>}
-    {accountOpen && <AccountModal configured={workspace.cloudConfigured} session={workspace.session} online={workspace.online} saveState={workspace.saveState} pendingCount={workspace.pendingCount} lastSynced={workspace.lastSynced} onClose={() => setAccountOpen(false)} onConnect={workspace.connect} onSync={workspace.sync} onLogout={workspace.logout} onToast={showToast} />}
+    {accountOpen && (
+      <AccountModal
+        configured={workspace.cloudConfigured}
+        session={workspace.session}
+        online={workspace.online}
+        saveState={workspace.saveState}
+        pendingCount={workspace.pendingCount}
+        lastSynced={workspace.lastSynced}
+        onClose={() => setAccountOpen(false)}
+        onConnect={workspace.connect}
+        onSync={workspace.sync}
+        onLogout={workspace.logout}
+        onExportBackup={workspace.exportBackup}
+        onPreviewBackup={workspace.previewBackup}
+        onRestoreBackup={workspace.restoreBackup}
+        onToast={showToast}
+      />
+    )}
     {publishing && <PublishModal draft={publishing.draft} assets={workspace.assets} intentId={publishing.intentId} initialHold={publishing.initialHold} onClose={() => setPublishing(null)} onHold={holdPublication} onConfirm={confirmPublication} />}
+    {captureState && (
+      <QuickCaptureModal
+        mode={captureState.mode}
+        initialMaterial={captureState.material}
+        defaultTopicTitle={captureState.topicTitle}
+        assets={workspace.assets}
+        topics={workspace.topics}
+        onSave={workspace.saveMaterial}
+        onOpenExisting={(existing) => setCaptureState({ mode: 'capture', material: existing })}
+        onClose={() => setCaptureState(null)}
+        onToast={showToast}
+      />
+    )}
+    {creatingTopic && (
+      <Modal title="新建选题" onClose={() => setCreatingTopic(false)}>
+        <div className="capture-form">
+          <label className="field">
+            <span>选题名称</span>
+            <input
+              autoFocus
+              aria-label="新选题名称"
+              placeholder="例如：Claude Code 批量重构实测"
+              value={newTopicTitle}
+              onChange={(event) => setNewTopicTitle(event.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>我的初始假设或实测计划（可选）</span>
+            <textarea
+              rows={3}
+              aria-label="新选题假设"
+              placeholder="准备对比什么、验证哪一个读者疑问…"
+              value={newTopicSummary}
+              onChange={(event) => setNewTopicSummary(event.target.value)}
+            />
+          </label>
+          <div className="modal-actions">
+            <button type="button" className="button button-ghost" onClick={() => setCreatingTopic(false)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="button button-primary"
+              onClick={() => {
+                if (!newTopicTitle.trim()) {
+                  showToast('请先输入选题名称');
+                  return;
+                }
+                void workspace.saveTopic({ title: newTopicTitle, summary: newTopicSummary }).then((created) => {
+                  setCreatingTopic(false);
+                  setActiveTopicId(created.id);
+                  showToast('选题已建立');
+                });
+              }}
+            >
+              创建选题
+            </button>
+          </div>
+        </div>
+      </Modal>
+    )}
+    {activeTopic && (
+      <TopicDetailModal
+        topic={activeTopic}
+        allTopics={workspace.topics}
+        materials={workspace.materials}
+        topicMaterials={workspace.topicMaterials}
+        assets={workspace.assets}
+        drafts={workspace.drafts}
+        publications={workspace.publications}
+        onSaveTopic={workspace.saveTopic}
+        onLinkMaterial={workspace.linkMaterialToTopic}
+        onUnlinkMaterial={workspace.unlinkMaterialFromTopic}
+        onMergeTopic={workspace.mergeTopics}
+        onCaptureForTopic={(topicTitle) => setCaptureState({ mode: 'capture', topicTitle })}
+        onEditMaterial={(material) => setCaptureState({ mode: 'capture', material })}
+        onDraftFromTopic={async (topic, items) => {
+          const draft = await workspace.createDraftFromMaterials(items, {
+            topicTitle: topic.title,
+            personalAddition: topic.summary,
+          });
+          setActiveTopicId(null);
+          openDraftInEditor(draft.id);
+          showToast('已整合选题素材起草');
+        }}
+        onOpenLongform={(topic) => setLongformTopic(topic)}
+        onOpenDraft={openDraftInEditor}
+        onNavigateRecords={() => navigate('records')}
+        onClose={() => setActiveTopicId(null)}
+        onToast={showToast}
+      />
+    )}
+    {xResearchTarget && (
+      <XResearchModal
+        target={xResearchTarget}
+        assets={workspace.assets}
+        topics={workspace.topics}
+        onSaveResearch={async ({ target, note, keptAssetIds, newAssets, topicTitle, startDraft }) => {
+          const normalizedTargetUrl = normalizeMaterialUrl(target.url);
+          const existingMatch = target.existingMaterialId
+            ? workspace.materials.find((m) => m.id === target.existingMaterialId)
+            : workspace.materials.find(
+                (m) =>
+                  !m.deletedAt
+                  && ((target.discoverId && m.discoverId === target.discoverId)
+                    || Boolean(normalizedTargetUrl && m.normalizedUrl === normalizedTargetUrl)),
+              );
+          const mergedAssetIds = [...new Set([...(existingMatch?.assetIds || []), ...keptAssetIds, ...newAssets.map((a) => a.id)])].slice(0, 4);
+          const section: TopicSection = mergedAssetIds.length || note.personalNote
+            ? 'evidence'
+            : note.unansweredQuestions
+              ? 'question'
+              : 'viewpoint';
+          const res = await workspace.saveMaterial(
+            {
+              id: existingMatch?.id,
+              discoverId: target.discoverId || existingMatch?.discoverId,
+              title: existingMatch?.title || target.title,
+              body: existingMatch?.body || target.body,
+              url: existingMatch?.url || target.url,
+              source: existingMatch?.source || target.source,
+              author: existingMatch?.author || target.author,
+              category: existingMatch?.category || target.category,
+              topicTag: topicTitle || existingMatch?.topicTag || target.topicTag,
+              assetIds: mergedAssetIds,
+              benefit: existingMatch?.benefit || target.benefit,
+              xResearch: note,
+              createdAt: existingMatch?.createdAt,
+            },
+            newAssets,
+            { topicTitle, section },
+          );
+          if (startDraft) {
+            const draft = await workspace.createDraftFromMaterials([res.material], {
+              topicTitle: topicTitle || res.material.topicTag,
+            });
+            openDraftInEditor(draft.id);
+            showToast('研究笔记已存盘并带出处起草');
+          } else {
+            showToast('X 研究笔记与出处已存到灵感');
+          }
+        }}
+        onClose={() => setXResearchTarget(null)}
+      />
+    )}
+    {mergeItems && (
+      <MergeResearchModal
+        items={mergeItems}
+        onSaveAsTopic={async (params) => {
+          const { topic } = await persistMergedMaterials(params);
+          navigate('ideas');
+          setActiveTopicId(topic.id);
+          showToast(`已归入选题「${topic.title}」`);
+        }}
+        onMergeAndDraft={async (params) => {
+          const { topic, savedMaterials } = await persistMergedMaterials(params);
+          const draft = await workspace.createDraftFromMaterials(savedMaterials, {
+            topicTitle: topic.title,
+          });
+          openDraftInEditor(draft.id);
+          showToast('多源素材已合并并带出处起草');
+        }}
+        onClose={() => setMergeItems(null)}
+      />
+    )}
+    {longformTopic && (
+      <TopicLongformModal
+        topic={longformTopic}
+        publications={workspace.publications}
+        drafts={workspace.drafts}
+        materials={workspace.materials}
+        topicMaterials={workspace.topicMaterials}
+        onCreateLongform={async (generated) => {
+          const created = await workspace.saveDraft({
+            ...newDraft(),
+            title: generated.title,
+            body: generated.body,
+            topic: generated.topic,
+            kind: 'long',
+            assetIds: generated.assetIds,
+            ...(generated.materialIds.length ? { materialIds: generated.materialIds } : {}),
+          });
+          openDraftInEditor(created.id);
+          showToast('已按选题汇成实测长文初稿');
+        }}
+        onClose={() => setLongformTopic(null)}
+      />
+    )}
     {manualCopy && <ManualCopyModal text={manualCopy} onClose={() => setManualCopy('')} />}
+    {pendingEntry && !workspace.conflicts.length && <EntryConflict key={pendingEntry.change_id} entry={pendingEntry} drafts={workspace.drafts} choose={workspace.chooseEntry} />}
     {workspace.conflicts[0] && <ConflictModal conflict={workspace.conflicts[0]} onResolve={async (conflict, choice) => { await workspace.resolveConflict(conflict, choice); showToast(choice === 'both' ? '两个版本都已保留' : '冲突已处理'); }} />}
     {toast && <div className="toast" role="status">{toast}</div>}
   </>;

@@ -1,14 +1,18 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { entryStore, type Entries } from './routine';
 import { postIdFromUrl, samePostUrl } from './drafts';
-import type { Asset, Draft, DraftConflict, Publication, SyncOperation, WorkspaceData } from '../types';
+import type { Asset, Draft, DraftConflict, IdeasWorkspaceData, Material, Publication, SyncOperation, Topic, TopicMaterial, WorkspaceData } from '../types';
 
 const DATABASE = 'x-batch.workspace';
-const VERSION = 1;
+const VERSION = 2;
 
 interface WorkspaceSchema extends DBSchema {
   drafts: { key: string; value: Draft };
   assets: { key: string; value: Asset };
   publications: { key: string; value: Publication; indexes: { byIntent: string } };
+  materials: { key: string; value: Material; indexes: { byNormalizedUrl: string } };
+  topics: { key: string; value: Topic };
+  topicMaterials: { key: string; value: TopicMaterial; indexes: { byTopic: string; byMaterial: string } };
   outbox: { key: string; value: SyncOperation; indexes: { byQueuedAt: string } };
   conflicts: { key: string; value: DraftConflict; indexes: { byDraft: string } };
   meta: { key: string; value: { key: string; value: string } };
@@ -18,16 +22,26 @@ let database: Promise<IDBPDatabase<WorkspaceSchema>> | undefined;
 
 function db() {
   database ??= openDB<WorkspaceSchema>(DATABASE, VERSION, {
-    upgrade(database) {
-      database.createObjectStore('drafts', { keyPath: 'id' });
-      database.createObjectStore('assets', { keyPath: 'id' });
-      const publications = database.createObjectStore('publications', { keyPath: 'id' });
-      publications.createIndex('byIntent', 'intentId', { unique: true });
-      const outbox = database.createObjectStore('outbox', { keyPath: 'operationId' });
-      outbox.createIndex('byQueuedAt', 'queuedAt');
-      const conflicts = database.createObjectStore('conflicts', { keyPath: 'id' });
-      conflicts.createIndex('byDraft', 'draftId');
-      database.createObjectStore('meta', { keyPath: 'key' });
+    upgrade(database, oldVersion) {
+      if (oldVersion < 1) {
+        database.createObjectStore('drafts', { keyPath: 'id' });
+        database.createObjectStore('assets', { keyPath: 'id' });
+        const publications = database.createObjectStore('publications', { keyPath: 'id' });
+        publications.createIndex('byIntent', 'intentId', { unique: true });
+        const outbox = database.createObjectStore('outbox', { keyPath: 'operationId' });
+        outbox.createIndex('byQueuedAt', 'queuedAt');
+        const conflicts = database.createObjectStore('conflicts', { keyPath: 'id' });
+        conflicts.createIndex('byDraft', 'draftId');
+        database.createObjectStore('meta', { keyPath: 'key' });
+      }
+      if (oldVersion < 2) {
+        const materials = database.createObjectStore('materials', { keyPath: 'id' });
+        materials.createIndex('byNormalizedUrl', 'normalizedUrl');
+        database.createObjectStore('topics', { keyPath: 'id' });
+        const topicMaterials = database.createObjectStore('topicMaterials', { keyPath: 'id' });
+        topicMaterials.createIndex('byTopic', 'topicId');
+        topicMaterials.createIndex('byMaterial', 'materialId');
+      }
     },
   });
   return database;
@@ -73,13 +87,178 @@ export async function markAssetSynced(id: string) {
   if (asset) await database.put('assets', { ...asset, synced: true });
 }
 
-export function unsyncedReferencedAssets(workspace: Pick<WorkspaceData, 'drafts' | 'publications' | 'assets' | 'outbox'>): Asset[] {
+export async function loadIdeasWorkspace(): Promise<IdeasWorkspaceData> {
+  const database = await db();
+  const [materials, topics, topicMaterials] = await Promise.all([
+    database.getAll('materials'),
+    database.getAll('topics'),
+    database.getAll('topicMaterials'),
+  ]);
+  return {
+    materials: materials.filter((item) => !item.deletedAt).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    topics: topics.filter((item) => !item.deletedAt).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    topicMaterials: topicMaterials.filter((item) => !item.deletedAt).sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt)),
+  };
+}
+
+export async function saveMaterialLocal(material: Material, additions: Asset[] = [], queueForCloud = false) {
+  const database = await db();
+  const transaction = database.transaction(['materials', 'assets', 'outbox'], 'readwrite');
+  await transaction.objectStore('materials').put(material);
+  await Promise.all(additions.map((asset) => transaction.objectStore('assets').put(asset)));
+  if (queueForCloud) {
+    const now = new Date().toISOString();
+    const operations = await transaction.objectStore('outbox').getAll();
+    const existingOp = operations.find((op): op is Extract<SyncOperation, { entity: 'material' }> => op.entity === 'material' && op.material.id === material.id);
+    await transaction.objectStore('outbox').put({
+      operationId: existingOp?.operationId || crypto.randomUUID(),
+      entity: 'material',
+      queuedAt: existingOp?.queuedAt || now,
+      material,
+    });
+    const assets = await transaction.objectStore('assets').getAll();
+    for (const asset of assets.filter((item) => material.assetIds.includes(item.id) && !item.synced)) {
+      if (operations.some((op) => op.entity === 'asset' && op.asset.id === asset.id)) continue;
+      await transaction.objectStore('outbox').put({
+        operationId: crypto.randomUUID(),
+        entity: 'asset',
+        queuedAt: now,
+        asset: { ...asset, materialId: asset.materialId || material.id },
+      });
+    }
+  }
+  await transaction.done;
+}
+
+export async function saveTopicLocal(topic: Topic, queueForCloud = false) {
+  const database = await db();
+  const transaction = database.transaction(['topics', 'outbox'], 'readwrite');
+  await transaction.objectStore('topics').put(topic);
+  if (queueForCloud) {
+    const operations = await transaction.objectStore('outbox').getAll();
+    const existingOp = operations.find((op): op is Extract<SyncOperation, { entity: 'topic' }> => op.entity === 'topic' && op.topic.id === topic.id);
+    await transaction.objectStore('outbox').put({
+      operationId: existingOp?.operationId || crypto.randomUUID(),
+      entity: 'topic',
+      queuedAt: existingOp?.queuedAt || new Date().toISOString(),
+      topic,
+    });
+  }
+  await transaction.done;
+}
+
+export async function saveTopicMaterialLocal(relation: TopicMaterial, queueForCloud = false) {
+  const database = await db();
+  const transaction = database.transaction(['topicMaterials', 'outbox'], 'readwrite');
+  await transaction.objectStore('topicMaterials').put(relation);
+  if (queueForCloud) {
+    const operations = await transaction.objectStore('outbox').getAll();
+    const existingOp = operations.find((op): op is Extract<SyncOperation, { entity: 'topic_material' }> => op.entity === 'topic_material' && op.topicMaterial.id === relation.id);
+    await transaction.objectStore('outbox').put({
+      operationId: existingOp?.operationId || crypto.randomUUID(),
+      entity: 'topic_material',
+      queuedAt: existingOp?.queuedAt || new Date().toISOString(),
+      topicMaterial: relation,
+    });
+  }
+  await transaction.done;
+}
+
+export async function markMaterialSynced(id: string) {
+  const database = await db();
+  const item = await database.get('materials', id);
+  if (item) await database.put('materials', { ...item, synced: true });
+}
+
+export async function markTopicSynced(id: string) {
+  const database = await db();
+  const item = await database.get('topics', id);
+  if (item) await database.put('topics', { ...item, synced: true });
+}
+
+export async function markTopicMaterialSynced(id: string) {
+  const database = await db();
+  const item = await database.get('topicMaterials', id);
+  if (item) await database.put('topicMaterials', { ...item, synced: true });
+}
+
+export async function mergeMaterialFromCloud(remote: Material) {
+  const database = await db();
+  const transaction = database.transaction(['materials', 'outbox'], 'readwrite');
+  const local = await transaction.objectStore('materials').get(remote.id);
+  const operations = await transaction.objectStore('outbox').getAll();
+  const pending = operations.some((op) => op.entity === 'material' && op.material.id === remote.id);
+  if (!pending && (!local || (local.synced !== false && local.updatedAt <= remote.updatedAt))) {
+    await transaction.objectStore('materials').put({ ...remote, synced: true });
+  }
+  await transaction.done;
+}
+
+export async function mergeTopicFromCloud(remote: Topic) {
+  const database = await db();
+  const transaction = database.transaction(['topics', 'outbox'], 'readwrite');
+  const local = await transaction.objectStore('topics').get(remote.id);
+  const operations = await transaction.objectStore('outbox').getAll();
+  const pending = operations.some((op) => op.entity === 'topic' && op.topic.id === remote.id);
+  if (!pending && (!local || (local.synced !== false && local.updatedAt <= remote.updatedAt))) {
+    await transaction.objectStore('topics').put({ ...remote, synced: true });
+  }
+  await transaction.done;
+}
+
+export async function mergeTopicMaterialFromCloud(remote: TopicMaterial) {
+  const database = await db();
+  const transaction = database.transaction(['topicMaterials', 'outbox'], 'readwrite');
+  const local = await transaction.objectStore('topicMaterials').get(remote.id);
+  const operations = await transaction.objectStore('outbox').getAll();
+  const pending = operations.some((op) => op.entity === 'topic_material' && op.topicMaterial.id === remote.id);
+  if (!pending && (!local || (local.synced !== false && local.updatedAt <= remote.updatedAt))) {
+    await transaction.objectStore('topicMaterials').put({ ...remote, synced: true });
+  }
+  await transaction.done;
+}
+
+export async function queuePendingIdeasLocal() {
+  const database = await db();
+  const transaction = database.transaction(['materials', 'topics', 'topicMaterials', 'outbox'], 'readwrite');
+  const [materials, topics, topicMaterials, operations] = await Promise.all([
+    transaction.objectStore('materials').getAll(),
+    transaction.objectStore('topics').getAll(),
+    transaction.objectStore('topicMaterials').getAll(),
+    transaction.objectStore('outbox').getAll(),
+  ]);
+  const now = new Date().toISOString();
+  for (const material of materials) {
+    if (material.synced) continue;
+    if (operations.some((op) => op.entity === 'material' && op.material.id === material.id)) continue;
+    await transaction.objectStore('outbox').put({ operationId: crypto.randomUUID(), entity: 'material', queuedAt: now, material });
+  }
+  for (const topic of topics) {
+    if (topic.synced) continue;
+    if (operations.some((op) => op.entity === 'topic' && op.topic.id === topic.id)) continue;
+    await transaction.objectStore('outbox').put({ operationId: crypto.randomUUID(), entity: 'topic', queuedAt: now, topic });
+  }
+  for (const relation of topicMaterials) {
+    if (relation.synced) continue;
+    if (operations.some((op) => op.entity === 'topic_material' && op.topicMaterial.id === relation.id)) continue;
+    await transaction.objectStore('outbox').put({ operationId: crypto.randomUUID(), entity: 'topic_material', queuedAt: now, topicMaterial: relation });
+  }
+  await transaction.done;
+}
+
+export function unsyncedReferencedAssets(
+  workspace: Pick<WorkspaceData, 'drafts' | 'publications' | 'assets' | 'outbox'> & { materials?: Material[] },
+): Asset[] {
   const referenced = new Set<string>();
   for (const draft of workspace.drafts) {
     for (const id of draft.assetIds) referenced.add(id);
   }
   for (const publication of workspace.publications) {
     for (const id of publication.assetIds) referenced.add(id);
+  }
+  for (const material of workspace.materials || []) {
+    if (material.deletedAt) continue;
+    for (const id of material.assetIds) referenced.add(id);
   }
   const queued = new Set(
     workspace.outbox
@@ -91,14 +270,15 @@ export function unsyncedReferencedAssets(workspace: Pick<WorkspaceData, 'drafts'
 
 export async function queuePendingAssetsLocal() {
   const database = await db();
-  const transaction = database.transaction(['drafts', 'publications', 'assets', 'outbox'], 'readwrite');
-  const [drafts, publications, assets, operations] = await Promise.all([
+  const transaction = database.transaction(['drafts', 'publications', 'materials', 'assets', 'outbox'], 'readwrite');
+  const [drafts, publications, materials, assets, operations] = await Promise.all([
     transaction.objectStore('drafts').getAll(),
     transaction.objectStore('publications').getAll(),
+    transaction.objectStore('materials').getAll(),
     transaction.objectStore('assets').getAll(),
     transaction.objectStore('outbox').getAll(),
   ]);
-  const pending = unsyncedReferencedAssets({ drafts, publications, assets, outbox: operations });
+  const pending = unsyncedReferencedAssets({ drafts, publications, materials, assets, outbox: operations });
   if (!pending.length) {
     await transaction.done;
     return;
@@ -111,7 +291,20 @@ export async function queuePendingAssetsLocal() {
       .map((operation) => operation.draft.id),
   );
   for (const asset of pending) {
-    const ownerDraft = draftsById.get(asset.draftId);
+    let normalizedAsset = asset;
+    if (!normalizedAsset.draftId && !normalizedAsset.materialId) {
+      const referencingDraft = drafts.find((item) => item.assetIds.includes(normalizedAsset.id))
+        || publications.map((pub) => draftsById.get(pub.draftId)).find((item) => item !== undefined);
+      const referencingMaterial = materials.find((item) => !item.deletedAt && item.assetIds.includes(normalizedAsset.id));
+      if (referencingDraft && (referencingDraft.assetIds.includes(normalizedAsset.id) || publications.some((pub) => pub.draftId === referencingDraft.id && pub.assetIds.includes(normalizedAsset.id)))) {
+        normalizedAsset = { ...normalizedAsset, draftId: referencingDraft.id };
+        await transaction.objectStore('assets').put(normalizedAsset);
+      } else if (referencingMaterial) {
+        normalizedAsset = { ...normalizedAsset, materialId: referencingMaterial.id };
+        await transaction.objectStore('assets').put(normalizedAsset);
+      }
+    }
+    const ownerDraft = normalizedAsset.draftId ? draftsById.get(normalizedAsset.draftId) : undefined;
     if (ownerDraft && ownerDraft.version === 0 && !queuedDraftIds.has(ownerDraft.id)) {
       const queuedDraft = { ...ownerDraft, queuedRevision: ownerDraft.localRevision };
       await transaction.objectStore('drafts').put(queuedDraft);
@@ -128,8 +321,59 @@ export async function queuePendingAssetsLocal() {
       operationId: crypto.randomUUID(),
       entity: 'asset',
       queuedAt: now,
-      asset,
+      asset: normalizedAsset,
     } satisfies SyncOperation);
+  }
+  await transaction.done;
+}
+
+export async function reconcileDuplicateMaterialLocal(localId: string, canonicalRemote: Material) {
+  const database = await db();
+  const transaction = database.transaction(['materials', 'drafts', 'topicMaterials', 'assets', 'outbox'], 'readwrite');
+  await transaction.objectStore('materials').put({ ...canonicalRemote, synced: true });
+  if (localId !== canonicalRemote.id) {
+    await transaction.objectStore('materials').delete(localId);
+    const [drafts, relations, assets, operations] = await Promise.all([
+      transaction.objectStore('drafts').getAll(),
+      transaction.objectStore('topicMaterials').getAll(),
+      transaction.objectStore('assets').getAll(),
+      transaction.objectStore('outbox').getAll(),
+    ]);
+    for (const draft of drafts) {
+      if (!draft.materialIds?.includes(localId)) continue;
+      const remapped = [...new Set(draft.materialIds.map((id) => (id === localId ? canonicalRemote.id : id)))];
+      await transaction.objectStore('drafts').put({ ...draft, materialIds: remapped });
+    }
+    for (const asset of assets) {
+      if (asset.materialId !== localId) continue;
+      await transaction.objectStore('assets').put({ ...asset, materialId: canonicalRemote.id });
+    }
+    for (const rel of relations) {
+      if (rel.materialId !== localId) continue;
+      await transaction.objectStore('topicMaterials').delete(rel.id);
+      const targetId = `${rel.topicId}:${canonicalRemote.id}`;
+      const existingTarget = await transaction.objectStore('topicMaterials').get(targetId);
+      if (!existingTarget) {
+        const remappedRel: TopicMaterial = { ...rel, id: targetId, materialId: canonicalRemote.id, synced: false };
+        await transaction.objectStore('topicMaterials').put(remappedRel);
+      }
+    }
+    for (const op of operations) {
+      if (op.entity === 'material' && op.material.id === localId) {
+        await transaction.objectStore('outbox').delete(op.operationId);
+      } else if (op.entity === 'asset' && op.asset.materialId === localId) {
+        await transaction.objectStore('outbox').put({ ...op, asset: { ...op.asset, materialId: canonicalRemote.id } });
+      } else if (op.entity === 'topic_material' && op.topicMaterial.materialId === localId) {
+        const targetId = `${op.topicMaterial.topicId}:${canonicalRemote.id}`;
+        await transaction.objectStore('outbox').put({
+          ...op,
+          topicMaterial: { ...op.topicMaterial, id: targetId, materialId: canonicalRemote.id },
+        });
+      } else if (op.entity === 'draft' && op.draft.materialIds?.includes(localId)) {
+        const remapped = [...new Set(op.draft.materialIds.map((id) => (id === localId ? canonicalRemote.id : id)))];
+        await transaction.objectStore('outbox').put({ ...op, draft: { ...op.draft, materialIds: remapped } });
+      }
+    }
   }
   await transaction.done;
 }
@@ -349,6 +593,15 @@ export async function deleteAssetLocal(id: string) {
   await transaction.done;
 }
 
+export async function changeEntries(edit: (entries: Entries) => Entries): Promise<Entries> {
+  const transaction = (await db()).transaction('meta', 'readwrite');
+  const row = await transaction.store.get(entryStore);
+  const entries = edit(JSON.parse(row?.value || '{}') as Entries);
+  await transaction.store.put({ key: entryStore, value: JSON.stringify(entries) });
+  await transaction.done;
+  return entries;
+}
+
 export async function setMeta(key: string, value: string) {
   const database = await db();
   await database.put('meta', { key, value });
@@ -366,7 +619,7 @@ export async function deleteMeta(key: string) {
 
 export async function clearWorkspace() {
   const database = await db();
-  const stores = ['drafts', 'assets', 'publications', 'outbox', 'conflicts', 'meta'] as const;
+  const stores = ['drafts', 'assets', 'publications', 'materials', 'topics', 'topicMaterials', 'outbox', 'conflicts', 'meta'] as const;
   const transaction = database.transaction(stores, 'readwrite');
   await Promise.all(stores.map((store) => transaction.objectStore(store).clear()));
   await transaction.done;

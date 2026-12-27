@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const migration = readFileSync('supabase/migrations/202612250001_p0.sql', 'utf8');
+const p1Migration = readFileSync('supabase/migrations/202612260002_p1.sql', 'utf8');
+const workflowMigration = readFileSync('supabase/migrations/202612270003_workflow.sql', 'utf8');
 
 describe('Supabase 迁移静态防线（不代替真实 RLS 验收）', () => {
   it.each(['drafts', 'assets', 'publications'])('%s 启用行级权限', (table) => {
@@ -55,5 +57,27 @@ describe('Supabase 迁移静态防线（不代替真实 RLS 验收）', () => {
       expect(migration).toContain(`assets_owner_${action}_storage`);
     }
     expect(migration).toContain("(storage.foldername(name))[1] = (select auth.uid())::text");
+  });
+
+  it('P1 素材、选题与关联表启用 RLS、规范链接唯一索引并允许素材独立关联图片', () => {
+    const normalized = p1Migration.replace(/\s+/g, ' ');
+    for (const table of ['materials', 'topics', 'topic_materials']) {
+      expect(p1Migration).toContain(`alter table public.${table} enable row level security;`);
+      expect(p1Migration).toContain(`on public.${table} for all to authenticated`);
+    }
+    expect(normalized).toContain('create unique index materials_owner_normalized_url_idx on public.materials (owner_id, normalized_url)');
+    expect(normalized).toContain('alter table public.assets alter column draft_id drop not null;');
+    expect(normalized).toContain('exists (select 1 from public.materials where id = material_id and owner_id = (select auth.uid()))');
+  });
+
+  it('P2/P3 稿件来源与排期复盘表启用 RLS、search_path 隔离并撤销匿名执行权限', () => {
+    expect(workflowMigration).toContain('alter table public.creator_entries enable row level security;');
+    expect(workflowMigration).toContain("coalesce(p_material_ids, '{}')");
+    for (const fn of ['save_sourced_draft', 'save_creator_entry']) {
+      const def = workflowMigration.split(`create function public.${fn}(`)[1].split('$$;')[0];
+      expect(def).toContain('security invoker');
+      expect(def).toContain("set search_path = ''");
+      expect(workflowMigration).toContain(`revoke execute on function public.${fn} from public, anon;`);
+    }
   });
 });

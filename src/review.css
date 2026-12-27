@@ -1,0 +1,28 @@
+.fortnight { padding: 20px 24px; margin-bottom: 22px; }
+.review-days { display: grid; grid-template-columns: repeat(14,minmax(0,1fr)); gap: 5px; margin: 14px 0; }
+.review-days button { display: grid; justify-items: center; gap: 5px; font-size: 13px; padding: 7px 0; border-radius: 8px; }
+.review-days button:hover, .review-days .current { color: var(--blue); background: #edf3ff; }
+.review-bar { width: min(27px,70%); background: #f0f3f8; height: 46px; display: flex; align-items: flex-end; border-radius: 4px; overflow: hidden; }
+.review-bar i { display: block; background: var(--blue); width: 100%; border-radius: 4px; }
+.review-line { display:flex; flex-wrap:wrap; gap:8px 20px; font-size:13px; margin-bottom:9px; }
+.stats-form { display:grid; gap:12px; margin:14px 0; }
+.stats-form .form-grid, .stats-form .field + .field, .stats-form .field { margin:0; min-width:0; }
+.stats-form input { min-width:0; max-width:100%; }
+.stat-sample { padding: 12px; margin:12px 0; font-size:13px; border-radius:8px; background:#f5f7fb; }
+.reply-action { margin-top:12px; }
+.record-row-wrap { display:flex; align-items:center; border-bottom:1px solid var(--line); padding-right:15px; }
+.record-row-wrap .record-row { flex:1; min-width:0; border:0; }
+.experiment-panel h2 { margin-top: 2px; }
+.experiment-table-wrap { margin-top: 14px; overflow-x: auto; }
+.experiment-table { min-width: 560px; }
+.experiment-inline-btn { min-height: 26px; margin-left: 8px; font-size: 12px; }
+@media(max-width:650px){
+  .fortnight { padding:15px; }
+  .review-days { gap:2px; grid-template-columns:repeat(7,1fr); }
+  .review-bar { height:28px; }
+  .record-row-wrap { flex-wrap:wrap; padding:0; }
+  .record-row-wrap .record-row { flex-basis:100%; }
+  .record-row-wrap > .button { margin:0 15px 12px auto; }
+  .stats-form .form-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .stats-form .field:has(input[type=datetime-local]) { grid-column:1/-1; }
+}

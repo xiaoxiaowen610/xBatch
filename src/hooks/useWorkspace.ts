@@ -1,36 +1,76 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { cloudConfigured, currentSession, fetchRemoteWorkspace, onSessionChange, pushOperation, sendMagicLink, signOutCloud, VersionConflict } from '../lib/cloud';
+import { cloudConfigured, currentSession, fetchRemoteWorkspace, onSessionChange, pushEntry, pushOperation, sendMagicLink, signOutCloud, VersionConflict } from '../lib/cloud';
 import {
   acknowledgePublication,
+  changeEntries,
   clearWorkspace,
   deleteMeta,
   discardDraftOperations,
   getMeta,
   getOutboxOperation,
+  loadIdeasWorkspace,
   loadWorkspace,
   markAssetSynced,
+  markMaterialSynced,
+  markTopicMaterialSynced,
+  markTopicSynced,
   mergeDraftFromCloud,
+  mergeMaterialFromCloud,
+  mergeTopicFromCloud,
+  mergeTopicMaterialFromCloud,
   queueDraftLocal,
   queuePendingAssetsLocal,
+  queuePendingIdeasLocal,
+  reconcileDuplicateMaterialLocal,
   removeOutbox,
   replaceFromCloud,
   resolveConflictLocal,
   saveAssetsLocal,
   saveConflict,
   saveDraftLocal,
+  saveMaterialLocal,
   savePublicationLocal,
+  saveTopicLocal,
+  saveTopicMaterialLocal,
   setMeta,
   unsyncedReferencedAssets,
   updatePublicationLocal,
 } from '../lib/db';
+import { dirty, entryStore, localEntry, mergeEntry, type Entries, type EntryValue } from '../lib/routine';
+import { buildWorkspaceBackup, previewWorkspaceBackup, restoreWorkspaceBackup, type WorkspaceBackup } from '../lib/backup';
 import { draftTitle, newDraft, postIdFromUrl, validatePostUrl } from '../lib/drafts';
-import type { Asset, Draft, DraftConflict, Publication, PublishHold, SaveState, SessionInfo, SyncOperation, WorkspaceData } from '../types';
+import { buildDraftFromMaterials, findDuplicateMaterial, isBenefitExpired, normalizeMaterialUrl } from '../lib/materials';
+import type {
+  Asset,
+  Draft,
+  DraftConflict,
+  IdeasWorkspaceData,
+  Material,
+  Publication,
+  PublishHold,
+  SaveState,
+  SessionInfo,
+  SyncOperation,
+  Topic,
+  TopicMaterial,
+  TopicSection,
+  WorkspaceData,
+} from '../types';
 
 const emptyWorkspace: WorkspaceData = { drafts: [], assets: [], publications: [], outbox: [], conflicts: [] };
-const operationPriority = { draft: 0, asset: 1, publication: 2 } as const;
+const emptyIdeas: IdeasWorkspaceData = { materials: [], topics: [], topicMaterials: [] };
+const operationPriority = { draft: 0, material: 1, topic: 2, asset: 3, topic_material: 4, publication: 5 } as const;
 
 export function useWorkspace() {
   const [data, setData] = useState<WorkspaceData>(emptyWorkspace);
+  const [ideas, setIdeas] = useState<IdeasWorkspaceData>(emptyIdeas);
+  const [mutedDiscoverIds, setMutedDiscoverIds] = useState<string[]>([]);
+  const [entries, setEntries] = useState<Entries>({});
+  const entriesRef = useRef<Entries>({});
+  const showEntries = useCallback((next: Entries) => {
+    entriesRef.current = next;
+    setEntries(next);
+  }, []);
   const [ready, setReady] = useState(false);
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [online, setOnline] = useState(navigator.onLine);
@@ -38,6 +78,7 @@ export function useWorkspace() {
   const [lastSynced, setLastSynced] = useState('');
   const [error, setError] = useState('');
   const dataRef = useRef(data);
+  const ideasRef = useRef(ideas);
   const sessionRef = useRef(session);
   const authEpochRef = useRef(0);
   const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -61,21 +102,50 @@ export function useWorkspace() {
     return next;
   }, []);
 
+  const writeEntries = useCallback(async (epoch: number, edit: (current: Entries) => Entries) => {
+    const result = await runGuardedWrite(epoch, () => changeEntries(edit));
+    if (result && epoch === authEpochRef.current) showEntries(result);
+  }, [runGuardedWrite, showEntries]);
+
+  const saveEntry = useCallback(async (key: string, value: EntryValue, expected = entries[key]?.change_id) => {
+    await writeEntries(authEpochRef.current, (current) => {
+      if (current[key]?.change_id !== expected || current[key]?.conflict) {
+        throw new Error('另一端已更新，请先同步并重新打开。');
+      }
+      return { ...current, [key]: localEntry(key, value, current[key]) };
+    });
+    window.dispatchEvent(new Event('xbatch:sync'));
+  }, [entries, writeEntries]);
+
+  const chooseEntry = useCallback(async (key: string, keepLocal: boolean) => {
+    await writeEntries(authEpochRef.current, (current) => {
+      const entry = current[key];
+      if (!entry?.conflict) return current;
+      const remote = { ...entry.conflict, base: entry.conflict.change_id };
+      return { ...current, [key]: keepLocal ? localEntry(key, entry.value, remote) : remote };
+    });
+    window.dispatchEvent(new Event('xbatch:sync'));
+  }, [writeEntries]);
+
   const enqueueExclusiveWrite = useCallback(<T,>(task: () => Promise<T>): Promise<T> => {
     const next = writeQueueRef.current.then(task);
     writeQueueRef.current = next.then(() => undefined, () => undefined);
     return next;
   }, []);
 
-  const commit = useCallback((next: WorkspaceData) => {
+  const commit = useCallback((next: WorkspaceData, nextIdeas?: IdeasWorkspaceData) => {
     dataRef.current = next;
     setData(next);
+    if (nextIdeas) {
+      ideasRef.current = nextIdeas;
+      setIdeas(nextIdeas);
+    }
   }, []);
 
   const refresh = useCallback(async (expectedEpoch = authEpochRef.current) => {
-    const next = await loadWorkspace();
+    const [next, nextIdeas] = await Promise.all([loadWorkspace(), loadIdeasWorkspace()]);
     if (authEpochRef.current !== expectedEpoch) return dataRef.current;
-    commit(next);
+    commit(next, nextIdeas);
     return next;
   }, [commit]);
 
@@ -133,6 +203,8 @@ export function useWorkspace() {
         }));
       }
       if (isStale()) return;
+      await runGuardedWrite(epoch, () => queuePendingIdeasLocal());
+      if (isStale()) return;
       await runGuardedWrite(epoch, () => queuePendingAssetsLocal());
       snapshot = await refresh(epoch);
       if (isStale()) return;
@@ -151,6 +223,25 @@ export function useWorkspace() {
           } else if (operation.entity === 'asset') {
             await runGuardedWrite(epoch, async () => {
               await markAssetSynced(operation.asset.id);
+              await removeOutbox(operation.operationId);
+            });
+          } else if (operation.entity === 'material') {
+            if (result && typeof result === 'object' && 'deduplicatedMaterial' in result) {
+              await runGuardedWrite(epoch, () => reconcileDuplicateMaterialLocal(operation.material.id, result.deduplicatedMaterial));
+            } else {
+              await runGuardedWrite(epoch, async () => {
+                await markMaterialSynced(operation.material.id);
+                await removeOutbox(operation.operationId);
+              });
+            }
+          } else if (operation.entity === 'topic') {
+            await runGuardedWrite(epoch, async () => {
+              await markTopicSynced(operation.topic.id);
+              await removeOutbox(operation.operationId);
+            });
+          } else if (operation.entity === 'topic_material') {
+            await runGuardedWrite(epoch, async () => {
+              await markTopicMaterialSynced(operation.topicMaterial.id);
               await removeOutbox(operation.operationId);
             });
           } else if (operation.entity === 'publication' && result && typeof result === 'object' && 'intentId' in result) {
@@ -176,9 +267,24 @@ export function useWorkspace() {
       let latest = await refresh(epoch);
       if (isStale()) return;
       if (!latest.conflicts.length) {
+        for (const entry of Object.values(entriesRef.current)) {
+          if (isStale()) return;
+          if (!dirty(entry) || entry.conflict) continue;
+          const result = await pushEntry(entry);
+          await writeEntries(epoch, (current) => ({
+            ...current, [entry.entry_key]: mergeEntry(current[entry.entry_key], result, entry),
+          }));
+        }
+        if (isStale()) return;
         const knownSyncedAssetIds = new Set(latest.assets.filter((asset) => asset.synced).map((asset) => asset.id));
         const remote = await fetchRemoteWorkspace(current, knownSyncedAssetIds);
         if (isStale()) return;
+        if (remote.entries?.length) {
+          await writeEntries(epoch, (current) => {
+            for (const row of remote.entries) current[row.entry_key] = mergeEntry(current[row.entry_key], row);
+            return current;
+          });
+        }
         for (const draft of remote.drafts) {
           if (isStale()) return;
           const merged = await runGuardedWrite(epoch, () => mergeDraftFromCloud(draft));
@@ -187,6 +293,18 @@ export function useWorkspace() {
         for (const publication of remote.publications) {
           if (isStale()) return;
           await runGuardedWrite(epoch, () => updatePublicationLocal(publication));
+        }
+        for (const material of remote.materials || []) {
+          if (isStale()) return;
+          await runGuardedWrite(epoch, () => mergeMaterialFromCloud(material));
+        }
+        for (const topic of remote.topics || []) {
+          if (isStale()) return;
+          await runGuardedWrite(epoch, () => mergeTopicFromCloud(topic));
+        }
+        for (const relation of remote.topicMaterials || []) {
+          if (isStale()) return;
+          await runGuardedWrite(epoch, () => mergeTopicMaterialFromCloud(relation));
         }
         if (isStale()) return;
         const knownAssets = new Map(latest.assets.map((asset) => [asset.id, asset]));
@@ -218,7 +336,7 @@ export function useWorkspace() {
         }
       }
     }
-  }, [queueDraft, refresh, runGuardedWrite]);
+  }, [queueDraft, refresh, runGuardedWrite, writeEntries]);
 
   useEffect(() => {
     let active = true;
@@ -248,7 +366,9 @@ export function useWorkspace() {
           if (replace) {
             remoteVersionsRef.current.clear();
             await enqueueExclusiveWrite(() => clearWorkspace());
-            commit(emptyWorkspace);
+            commit(emptyWorkspace, emptyIdeas);
+            showEntries({});
+            setMutedDiscoverIds([]);
             setLastSynced('');
           } else {
             await signOutCloud();
@@ -272,10 +392,20 @@ export function useWorkspace() {
     });
     void (async () => {
       try {
-        const [workspace, storedSync] = await Promise.all([loadWorkspace(), getMeta('lastSynced')]);
+        const [workspace, ideasData, storedSync, storedMuted, storedEntries] = await Promise.all([
+          loadWorkspace(),
+          loadIdeasWorkspace(),
+          getMeta('lastSynced'),
+          getMeta('discoverMutedIds'),
+          getMeta(entryStore),
+        ]);
         if (!active) return;
-        commit(workspace);
+        commit(workspace, ideasData);
+        showEntries(JSON.parse(storedEntries || '{}') as Entries);
         setLastSynced(storedSync || '');
+        if (storedMuted) {
+          try { setMutedDiscoverIds(JSON.parse(storedMuted) as string[]); } catch { setMutedDiscoverIds([]); }
+        }
         await activate(await currentSession());
       } catch (reason) {
         setError(reason instanceof Error ? reason.message : '无法打开本地工作区');
@@ -284,7 +414,7 @@ export function useWorkspace() {
       }
     })();
     return () => { active = false; unsubscribe(); };
-  }, [clearTimers, commit, enqueueExclusiveWrite, runGuardedWrite]);
+  }, [clearTimers, commit, enqueueExclusiveWrite, runGuardedWrite, showEntries]);
 
   useEffect(() => {
     if (!ready || !session || !online) return;
@@ -350,7 +480,15 @@ export function useWorkspace() {
   }, [refresh, scheduleQueue]);
 
   const copyDraft = useCallback(async (source: Draft) => {
-    const draft = { ...newDraft(), title: `${source.title || '未命名稿件'}（副本）`, body: source.body, topic: source.topic, kind: source.kind, assetIds: source.assetIds };
+    const draft = {
+      ...newDraft(),
+      title: `${source.title || '未命名稿件'}（副本）`,
+      body: source.body,
+      topic: source.topic,
+      kind: source.kind,
+      assetIds: source.assetIds,
+      ...(source.materialIds?.length ? { materialIds: source.materialIds } : {}),
+    };
     await saveDraftLocal(draft, []);
     await refresh();
     scheduleQueue(draft.id);
@@ -472,20 +610,265 @@ export function useWorkspace() {
     await sendMagicLink(email);
   }, []);
 
-  const countPendingChanges = useCallback((snapshot: WorkspaceData) => {
+  const countPendingChanges = useCallback((snapshot: WorkspaceData, ideasSnapshot: IdeasWorkspaceData) => {
     const unqueuedPublications = snapshot.publications.filter(
       (publication) => !publication.synced && !snapshot.outbox.some((operation) => operation.entity === 'publication' && operation.publication.intentId === publication.intentId),
     ).length;
-    const unqueuedAssets = unsyncedReferencedAssets(snapshot).length;
-    return snapshot.outbox.length
+    const unqueuedMaterials = ideasSnapshot.materials.filter(
+      (material) => !material.synced && !snapshot.outbox.some((operation) => operation.entity === 'material' && operation.material.id === material.id),
+    ).length;
+    const unqueuedTopics = ideasSnapshot.topics.filter(
+      (topic) => !topic.synced && !snapshot.outbox.some((operation) => operation.entity === 'topic' && operation.topic.id === topic.id),
+    ).length;
+    const unqueuedRelations = ideasSnapshot.topicMaterials.filter(
+      (rel) => !rel.synced && !snapshot.outbox.some((operation) => operation.entity === 'topic_material' && operation.topicMaterial.id === rel.id),
+    ).length;
+    const unqueuedAssets = unsyncedReferencedAssets({ ...snapshot, materials: ideasSnapshot.materials }).length;
+    return Object.values(entriesRef.current).filter(dirty).length
+      + snapshot.outbox.length
       + snapshot.conflicts.length
       + snapshot.drafts.filter((draft) => draft.queuedRevision < draft.localRevision).length
       + unqueuedPublications
+      + unqueuedMaterials
+      + unqueuedTopics
+      + unqueuedRelations
       + unqueuedAssets;
   }, []);
 
+  const toggleMuteDiscover = useCallback(async (candidateId: string) => {
+    let nextIds: string[] = [];
+    setMutedDiscoverIds((current) => {
+      nextIds = current.includes(candidateId)
+        ? current.filter((id) => id !== candidateId)
+        : [...current, candidateId];
+      return nextIds;
+    });
+    await setMeta('discoverMutedIds', JSON.stringify(nextIds));
+    return nextIds.includes(candidateId);
+  }, []);
+
+  const ensureTopicByTitle = useCallback(async (rawTitle: string, summary = '') => {
+    const title = rawTitle.trim();
+    if (!title) return null;
+    const existing = ideasRef.current.topics.find((item) => !item.deletedAt && item.title.toLowerCase() === title.toLowerCase());
+    if (existing) return existing;
+    const now = new Date().toISOString();
+    const topic: Topic = {
+      id: crypto.randomUUID(),
+      title,
+      summary: summary.trim(),
+      createdAt: now,
+      updatedAt: now,
+      ...(sessionRef.current ? { synced: false } : {}),
+    };
+    await saveTopicLocal(topic, Boolean(sessionRef.current));
+    await refresh();
+    window.dispatchEvent(new Event('xbatch:sync'));
+    return topic;
+  }, [refresh]);
+
+  const linkMaterialToTopic = useCallback(async (topicId: string, materialId: string, section: TopicSection = 'viewpoint', note = '') => {
+    const now = new Date().toISOString();
+    const existing = ideasRef.current.topicMaterials.find((item) => item.topicId === topicId && item.materialId === materialId);
+    const relation: TopicMaterial = {
+      id: `${topicId}:${materialId}`,
+      topicId,
+      materialId,
+      section,
+      note: note || existing?.note || '',
+      position: existing?.position ?? ideasRef.current.topicMaterials.filter((item) => item.topicId === topicId && !item.deletedAt).length,
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+      ...(sessionRef.current ? { synced: false } : {}),
+    };
+    await saveTopicMaterialLocal(relation, Boolean(sessionRef.current));
+    await refresh();
+    window.dispatchEvent(new Event('xbatch:sync'));
+    return relation;
+  }, [refresh]);
+
+  const unlinkMaterialFromTopic = useCallback(async (topicId: string, materialId: string) => {
+    const existing = ideasRef.current.topicMaterials.find((item) => item.topicId === topicId && item.materialId === materialId && !item.deletedAt);
+    if (!existing) return;
+    const now = new Date().toISOString();
+    await saveTopicMaterialLocal({
+      ...existing,
+      deletedAt: now,
+      updatedAt: now,
+      ...(sessionRef.current ? { synced: false } : {}),
+    }, Boolean(sessionRef.current));
+    await refresh();
+    window.dispatchEvent(new Event('xbatch:sync'));
+  }, [refresh]);
+
+  const saveMaterial = useCallback(async (
+    input: Omit<Material, 'id' | 'normalizedUrl' | 'createdAt' | 'updatedAt'> & { id?: string; createdAt?: string },
+    additions: Asset[] = [],
+    options: { topicTitle?: string; topicId?: string; section?: TopicSection } = {},
+  ) => {
+    const normalizedUrl = normalizeMaterialUrl(input.url);
+    const duplicate = findDuplicateMaterial(ideasRef.current.materials, input.url, input.id);
+    if (duplicate) {
+      if (options.topicId) {
+        await linkMaterialToTopic(options.topicId, duplicate.id, options.section || 'viewpoint');
+      } else if (options.topicTitle?.trim()) {
+        const topic = await ensureTopicByTitle(options.topicTitle);
+        if (topic) await linkMaterialToTopic(topic.id, duplicate.id, options.section || 'viewpoint');
+      }
+      return { material: duplicate, duplicated: true };
+    }
+    const now = new Date().toISOString();
+    const existing = input.id ? ideasRef.current.materials.find((item) => item.id === input.id) : undefined;
+    const id = existing?.id || input.id || crypto.randomUUID();
+    const preparedAdditions = additions.map((asset) => ({ ...asset, materialId: id }));
+    const material: Material = {
+      ...input,
+      id,
+      url: input.url.trim(),
+      normalizedUrl,
+      createdAt: existing?.createdAt || input.createdAt || now,
+      updatedAt: now,
+      ...(sessionRef.current ? { synced: false } : {}),
+    };
+    await saveMaterialLocal(material, preparedAdditions, Boolean(sessionRef.current));
+    let targetTopicId = options.topicId;
+    if (!targetTopicId && options.topicTitle?.trim()) {
+      const topic = await ensureTopicByTitle(options.topicTitle);
+      targetTopicId = topic?.id;
+    }
+    if (targetTopicId) {
+      await linkMaterialToTopic(targetTopicId, material.id, options.section || 'viewpoint');
+    }
+    await refresh();
+    window.dispatchEvent(new Event('xbatch:sync'));
+    return { material, duplicated: false };
+  }, [ensureTopicByTitle, linkMaterialToTopic, refresh]);
+
+  const deleteMaterial = useCallback(async (materialId: string) => {
+    const existing = ideasRef.current.materials.find((item) => item.id === materialId);
+    if (!existing) return;
+    const now = new Date().toISOString();
+    await saveMaterialLocal({
+      ...existing,
+      deletedAt: now,
+      updatedAt: now,
+      ...(sessionRef.current ? { synced: false } : {}),
+    }, [], Boolean(sessionRef.current));
+    const relations = ideasRef.current.topicMaterials.filter((item) => item.materialId === materialId && !item.deletedAt);
+    for (const rel of relations) {
+      await saveTopicMaterialLocal({
+        ...rel,
+        deletedAt: now,
+        updatedAt: now,
+        ...(sessionRef.current ? { synced: false } : {}),
+      }, Boolean(sessionRef.current));
+    }
+    await refresh();
+    window.dispatchEvent(new Event('xbatch:sync'));
+  }, [refresh]);
+
+  const saveTopic = useCallback(async (input: { id?: string; title: string; summary?: string }) => {
+    const title = input.title.trim();
+    if (!title) throw new Error('请填写选题名称');
+    const existing = input.id
+      ? ideasRef.current.topics.find((item) => item.id === input.id)
+      : ideasRef.current.topics.find((item) => !item.deletedAt && item.title.toLowerCase() === title.toLowerCase());
+    const now = new Date().toISOString();
+    const topic: Topic = {
+      id: existing?.id || input.id || crypto.randomUUID(),
+      title,
+      summary: input.summary?.trim() ?? existing?.summary ?? '',
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+      ...(sessionRef.current ? { synced: false } : {}),
+    };
+    await saveTopicLocal(topic, Boolean(sessionRef.current));
+    await refresh();
+    window.dispatchEvent(new Event('xbatch:sync'));
+    return topic;
+  }, [refresh]);
+
+  const mergeTopics = useCallback(async (sourceTopicId: string, targetTopicId: string) => {
+    if (sourceTopicId === targetTopicId) return;
+    const sourceTopic = ideasRef.current.topics.find((item) => item.id === sourceTopicId);
+    const targetTopic = ideasRef.current.topics.find((item) => item.id === targetTopicId);
+    if (!sourceTopic || !targetTopic) return;
+    const sourceRelations = ideasRef.current.topicMaterials.filter((item) => item.topicId === sourceTopicId && !item.deletedAt);
+    const now = new Date().toISOString();
+    for (const rel of sourceRelations) {
+      await linkMaterialToTopic(targetTopicId, rel.materialId, rel.section, rel.note);
+      await saveTopicMaterialLocal({
+        ...rel,
+        deletedAt: now,
+        updatedAt: now,
+        ...(sessionRef.current ? { synced: false } : {}),
+      }, Boolean(sessionRef.current));
+    }
+    if (sourceTopic.summary && !targetTopic.summary.includes(sourceTopic.summary)) {
+      await saveTopicLocal({
+        ...targetTopic,
+        summary: [targetTopic.summary, sourceTopic.summary].filter(Boolean).join('\n'),
+        updatedAt: now,
+        ...(sessionRef.current ? { synced: false } : {}),
+      }, Boolean(sessionRef.current));
+    }
+    await saveTopicLocal({
+      ...sourceTopic,
+      deletedAt: now,
+      updatedAt: now,
+      ...(sessionRef.current ? { synced: false } : {}),
+    }, Boolean(sessionRef.current));
+    await refresh();
+    window.dispatchEvent(new Event('xbatch:sync'));
+  }, [linkMaterialToTopic, refresh]);
+
+  const createDraftFromMaterials = useCallback(async (
+    items: Material[],
+    options: { topicTitle?: string; personalAddition?: string; kind?: Draft['kind'] } = {},
+  ) => {
+    if (!items.length) throw new Error('请先选择至少一条素材');
+    if (items.some((item) => isBenefitExpired(item))) {
+      throw new Error('所选福利资源已过期，请先更新有效日期后再起草');
+    }
+    const generated = buildDraftFromMaterials(items, options);
+    const draft: Draft = {
+      ...newDraft(),
+      title: generated.title,
+      body: generated.body,
+      topic: generated.topic,
+      kind: options.kind || 'short',
+      assetIds: generated.assetIds,
+      materialIds: items.map((item) => item.id),
+    };
+    await saveDraftLocal(draft, []);
+    await refresh();
+    scheduleQueue(draft.id);
+    return draft;
+  }, [refresh, scheduleQueue]);
+
+  const exportBackup = useCallback(async () => buildWorkspaceBackup(entriesRef.current), []);
+
+  const previewBackup = useCallback(async (rawText: string) => previewWorkspaceBackup(rawText, entriesRef.current), []);
+
+  const restoreBackup = useCallback(async (backup: WorkspaceBackup, options: { copyDuplicateDrafts?: boolean } = {}) => {
+    const epoch = authEpochRef.current;
+    const result = await runGuardedWrite(epoch, () =>
+      restoreWorkspaceBackup(backup, { ...options, queueForCloud: Boolean(sessionRef.current) }),
+    );
+    if (!result || authEpochRef.current !== epoch) {
+      throw new Error('账号状态已变更，恢复已取消。');
+    }
+    const storedEntries = await getMeta(entryStore);
+    if (authEpochRef.current === epoch) {
+      showEntries(JSON.parse(storedEntries || '{}') as Entries);
+      await refresh(epoch);
+      window.dispatchEvent(new Event('xbatch:sync'));
+    }
+    return result;
+  }, [refresh, runGuardedWrite, showEntries]);
+
   const logout = useCallback(async () => {
-    const pendingCount = countPendingChanges(dataRef.current);
+    const pendingCount = countPendingChanges(dataRef.current, ideasRef.current);
     if (pendingCount && !window.confirm(`还有 ${pendingCount} 项修改未同步。退出会清除这些本机修改，确定继续吗？`)) return;
     authEpochRef.current += 1;
     clearTimers();
@@ -497,16 +880,23 @@ export function useWorkspace() {
     remoteVersionsRef.current.clear();
     await signOutCloud();
     await enqueueExclusiveWrite(() => clearWorkspace());
-    commit(emptyWorkspace);
+    commit(emptyWorkspace, emptyIdeas);
+    showEntries({});
+    setMutedDiscoverIds([]);
     setLastSynced('');
     setError('');
-  }, [clearTimers, commit, countPendingChanges, enqueueExclusiveWrite]);
+  }, [clearTimers, commit, countPendingChanges, enqueueExclusiveWrite, showEntries]);
 
-  const pendingCount = countPendingChanges(data);
+  const pendingCount = countPendingChanges(data, ideas);
   const saveState: SaveState = !ready ? 'loading' : syncing ? 'syncing' : error ? 'error' : session && pendingCount > 0 ? 'pending' : session ? 'synced' : 'local';
 
   return {
     ...data,
+    ...ideas,
+    entries,
+    saveEntry,
+    chooseEntry,
+    mutedDiscoverIds,
     ready,
     session,
     online,
@@ -526,6 +916,17 @@ export function useWorkspace() {
     getPublishHold,
     updatePostUrl,
     resolveConflict,
+    toggleMuteDiscover,
+    saveMaterial,
+    deleteMaterial,
+    saveTopic,
+    mergeTopics,
+    linkMaterialToTopic,
+    unlinkMaterialFromTopic,
+    createDraftFromMaterials,
+    exportBackup,
+    previewBackup,
+    restoreBackup,
     connect,
     logout,
     sync,
