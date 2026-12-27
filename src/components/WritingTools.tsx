@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { AlertTriangle, BookMarked, Check, Copy, Download, FilePenLine, GitCompareArrows, History, ShieldCheck, Sparkles, Trash2, Upload } from 'lucide-react';
+import { AlertTriangle, BookMarked, Check, Copy, Download, FilePenLine, GitCompareArrows, History, MoreHorizontal, ShieldCheck, Sparkles, Trash2, Upload } from 'lucide-react';
 import { draftTitle } from '../lib/drafts';
 import {
   defaultPersonalSkillConfig,
@@ -35,9 +35,11 @@ interface WritingToolsProps {
 
 export function WritingTools({ draft, materials, recent, getSelection, onDerive, onChange, onMarkdown, onOpenVersions, onExportBlogMd }: WritingToolsProps) {
   const [tool, setTool] = useState<'模板起稿' | '拆成短帖' | '发布前检查' | '个人 Skill 与错题本'>();
+  const [menuOpen, setMenuOpen] = useState(false);
   const [selection, setSelection] = useState('');
   const [skillConfig, setSkillConfig] = useState<PersonalSkillConfig>(defaultPersonalSkillConfig);
   const skillDirtyRef = useRef(false);
+  const menuRef = useRef<HTMLDivElement>(null);
   const close = () => setTool(undefined);
 
   useEffect(() => {
@@ -48,25 +50,135 @@ export function WritingTools({ draft, materials, recent, getSelection, onDerive,
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [draft.kind]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) setMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
+
   const updateSkillConfig = (next: PersonalSkillConfig) => {
     skillDirtyRef.current = true;
     setSkillConfig(next);
     void savePersonalSkillConfig(next);
   };
 
+  const runAction = (action: () => void) => {
+    setMenuOpen(false);
+    action();
+  };
+
+  const isLong = draft.kind === 'long';
+  const hasBody = Boolean(draft.body.trim());
+
   return <>
-    <div className="writing-tools">
-      <button onClick={() => setTool('模板起稿')}><FilePenLine size={15} />模板起稿</button>
-      {onDerive && <button onClick={() => { setSelection(getSelection()); setTool('拆成短帖'); }} disabled={!draft.body.trim()}>
-        <GitCompareArrows size={15} />拆成短帖
-      </button>}
-      <button onClick={() => setTool('发布前检查')}><Check size={15} />发布前检查</button>
-      <button onClick={() => { setSelection(getSelection()); setTool('个人 Skill 与错题本'); }}>
-        <BookMarked size={15} />个人规则
+    <div className="writing-tools" ref={menuRef}>
+      <button
+        type="button"
+        className="writing-check-btn"
+        aria-label="发布前检查"
+        title="发布前检查：扫描漏出处、占位符与 AI 味套话"
+        onClick={() => { setMenuOpen(false); setTool('发布前检查'); }}
+      >
+        <Check size={14} /><span>检查</span>
       </button>
-      {onOpenVersions && <button onClick={onOpenVersions}><History size={15} />版本对比</button>}
-      {onExportBlogMd && <button disabled={!draft.body.trim()} onClick={onExportBlogMd}><Download size={15} />导出 .md</button>}
-      <button disabled={!draft.body.trim()} onClick={onMarkdown}><Copy size={15} />复制 Markdown</button>
+      <button
+        type="button"
+        className={`writing-more-btn ${menuOpen ? 'is-open' : ''}`}
+        aria-label="更多写作工具"
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        title="更多写作辅助与导出工具"
+        onClick={() => setMenuOpen((curr) => !curr)}
+      >
+        <MoreHorizontal size={16} /><span>更多</span>
+      </button>
+
+      {menuOpen && (
+        <div className="writing-more-menu" role="menu" aria-label="更多写作工具">
+          <button type="button" role="menuitem" onClick={() => runAction(() => setTool('模板起稿'))}>
+            <FilePenLine size={15} />
+            <div>
+              <strong>模板起稿</strong>
+              <small>插入 9 类常用结构骨架</small>
+            </div>
+          </button>
+          {isLong && onDerive && (
+            <button
+              type="button"
+              role="menuitem"
+              disabled={!hasBody}
+              onClick={() => runAction(() => { setSelection(getSelection()); setTool('拆成短帖'); })}
+            >
+              <GitCompareArrows size={15} />
+              <div>
+                <strong>拆成短帖</strong>
+                <small>将长文选段拆成独立短帖</small>
+              </div>
+            </button>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            disabled={!hasBody}
+            onClick={() => runAction(onMarkdown)}
+          >
+            <Copy size={15} />
+            <div>
+              <strong>复制 Markdown</strong>
+              <small>保留加粗与链接源码</small>
+            </div>
+          </button>
+          {isLong && onExportBlogMd && (
+            <button
+              type="button"
+              role="menuitem"
+              disabled={!hasBody}
+              onClick={() => runAction(onExportBlogMd)}
+            >
+              <Download size={15} />
+              <div>
+                <strong>导出 .md</strong>
+                <small>下载带头信息的博客文件</small>
+              </div>
+            </button>
+          )}
+          {onOpenVersions && (
+            <button type="button" role="menuitem" onClick={() => runAction(onOpenVersions)}>
+              <History size={15} />
+              <div>
+                <strong>版本对比</strong>
+                <small>查看并恢复历史快照</small>
+              </div>
+            </button>
+          )}
+          <div className="writing-more-divider" role="separator" />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => runAction(() => { setSelection(getSelection()); setTool('个人 Skill 与错题本'); })}
+          >
+            <BookMarked size={15} />
+            <div>
+              <strong>个人规则</strong>
+              <small>全局禁用词、错题本与 SKILL</small>
+            </div>
+          </button>
+        </div>
+      )}
     </div>
     {tool && <Modal title={tool} onClose={close} wide={tool === '个人 Skill 与错题本'}>
       {tool === '模板起稿' && <TemplateForm draft={draft} onInsert={(block) => {

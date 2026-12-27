@@ -180,12 +180,14 @@ describe('P4 从已发短帖整理实测长文、富文本代码块与版本对�
     await waitFor(() => expect(writeText).toHaveBeenCalled());
     expect(screen.getByRole('status')).toHaveTextContent('正文已复制（纯文本已去除代码块与链接标记');
 
-    // Export blog .md
-    fireEvent.click(screen.getByRole('button', { name: '导出 .md' }));
+    // Export blog .md via 更多写作工具 menu (long post)
+    fireEvent.click(screen.getByRole('button', { name: '更多写作工具' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^导出 \.md/ }));
     expect(await screen.findByRole('status')).toHaveTextContent('已导出带头信息的博客 Markdown');
 
     // Save named version snapshot, modify draft, compare side-by-side & restore
-    fireEvent.click(screen.getByRole('button', { name: '版本对比' }));
+    fireEvent.click(screen.getByRole('button', { name: '更多写作工具' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^版本对比/ }));
     const verDialog = await screen.findByRole('dialog');
     fireEvent.change(within(verDialog).getByLabelText('版本名称'), { target: { value: '里程碑初稿' } });
     fireEvent.click(within(verDialog).getByRole('button', { name: '保存当前版本' }));
@@ -195,7 +197,8 @@ describe('P4 从已发短帖整理实测长文、富文本代码块与版本对�
     fireEvent.change(editorField, { target: { value: '误删后的简短正文' } });
     await waitFor(async () => expect((await loadWorkspace()).drafts[0]?.body).toBe('误删后的简短正文'));
 
-    fireEvent.click(screen.getByRole('button', { name: '版本对比' }));
+    fireEvent.click(screen.getByRole('button', { name: '更多写作工具' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^版本对比/ }));
     const restoreDialog = await screen.findByRole('dialog');
     expect(await within(restoreDialog).findByRole('tab', { name: /里程碑初稿/ })).toBeInTheDocument();
     fireEvent.click(within(restoreDialog).getByRole('button', { name: '恢复此历史版本' }));

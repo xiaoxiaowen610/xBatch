@@ -26,6 +26,11 @@ function click(name: string) {
   fireEvent.click(screen.getByRole('button', { name }));
 }
 
+function pickMore(pattern: RegExp) {
+  fireEvent.click(screen.getByRole('button', { name: '更多写作工具' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: pattern }));
+}
+
 function fill(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
@@ -43,10 +48,10 @@ describe('P2 备稿', () => {
     window.history.replaceState(null, '', '/#editor');
     render(<App />);
     const field = await screen.findByLabelText('稿件正文') as HTMLTextAreaElement;
-    click('复制 Markdown');
+    pickMore(/^复制 Markdown/);
     expect(writeText).toHaveBeenCalledWith('# AI 工具\n\n**实测**\n第二段');
     field.setSelectionRange(7, 10);
-    click('拆成短帖');
+    pickMore(/^拆成短帖/);
     fill('实际测得的结果和对照数据', '减少一步复制');
     click('另存为短帖');
     await waitFor(() => expect(screen.getByLabelText('稿件正文')).toHaveValue('第二段\n\n减少一步复制'));
@@ -70,13 +75,13 @@ describe('P2 备稿', () => {
 
   it('仅填一句话就能起稿，追加模板不覆盖上一段', () => {
     const { onSave } = editor(makeDraft({ body: '' }));
-    click('模板起稿');
+    pickMore(/^模板起稿/);
     fill('一句话说清主题', '怎么在手机上取稿');
     click('插入模板');
     const first = onSave.mock.calls[0][0].body;
     expect(first).toContain('怎么在手机上取稿');
     expect(first).toContain('操作步骤');
-    click('模板起稿');
+    pickMore(/^模板起稿/);
     click('踩坑');
     fill('原因', '没有预取配图');
     fireEvent.click(screen.getByLabelText(/空白项/));
@@ -87,7 +92,7 @@ describe('P2 备稿', () => {
   it('素材稿的模板内容位于参考出处之前，检查时可识别未补内容', () => {
     const original = '个人实测\n\n参考出处\n- https://example.com';
     const { onSave } = editor(makeDraft({ body: original }));
-    click('模板起稿');
+    pickMore(/^模板起稿/);
     click('追加到正文');
     const next = onSave.mock.calls[0][0];
     expect(next.body.endsWith('参考出处\n- https://example.com')).toBe(true);
@@ -99,7 +104,7 @@ describe('P2 备稿', () => {
     const { onDerive, onSave } = editor(draft);
     const field = screen.getByLabelText('稿件正文') as HTMLTextAreaElement;
     field.setSelectionRange(3, 7);
-    click('拆成短帖');
+    pickMore(/^拆成短帖/);
     click('反例');
     fill('一次失败的尝试和原因', '首次断网时没加载脚本');
     click('另存为短帖');
@@ -119,10 +124,33 @@ describe('P2 备稿', () => {
   it('复制 Markdown 使用独立格式参数，未核实福利不能进就绪库存', () => {
     const draft = makeDraft({ body: '**免费计划**' });
     const { onCopy } = editor(draft, '请核实官方条款');
-    click('复制 Markdown');
+    pickMore(/^复制 Markdown/);
     expect(onCopy).toHaveBeenCalledWith(draft, true);
     expect(screen.getByText('请核实官方条款')).toBeVisible();
     expect(screen.getByRole('button', { name: '标为就绪' })).toBeDisabled();
+  });
+
+  it('工具栏收敛为一排：外露发布前检查，低频工具收进带说明的更多菜单且按短帖与长文动态展示', () => {
+    const shortDraft = makeDraft({ kind: 'short', body: '短帖正文' });
+    editor(shortDraft);
+    expect(screen.getByRole('button', { name: '发布前检查' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '更多写作工具' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem')).toBeNull();
+
+    // 短帖模式隐藏长文专属的「拆成短帖」和「导出 .md」
+    click('更多写作工具');
+    const shortMenu = screen.getByRole('menu', { name: '更多写作工具' });
+    expect(within(shortMenu).getByRole('menuitem', { name: /模板起稿.*插入 9 类常用结构骨架/ })).toBeInTheDocument();
+    expect(within(shortMenu).getByRole('menuitem', { name: /个人规则.*全局禁用词、错题本与 SKILL/ })).toBeInTheDocument();
+    expect(within(shortMenu).queryByRole('menuitem', { name: /^拆成短帖/ })).toBeNull();
+    expect(within(shortMenu).queryByRole('menuitem', { name: /^导出 \.md/ })).toBeNull();
+
+    // 切到长文后露出「拆成短帖」与「导出 .md」
+    click('长文');
+    click('更多写作工具');
+    const longMenu = screen.getByRole('menu', { name: '更多写作工具' });
+    expect(within(longMenu).getByRole('menuitem', { name: /^拆成短帖/ })).toBeInTheDocument();
+    expect(within(longMenu).getByRole('menuitem', { name: /^导出 \.md/ })).toBeInTheDocument();
   });
 
   it('手机预览只显示一次长文标题，短帖不展示内部标题', () => {

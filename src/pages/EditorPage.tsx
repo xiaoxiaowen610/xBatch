@@ -182,29 +182,31 @@ export function EditorPage({ draft: initialDraft, assets, relatedMaterials = [],
         <div className="editor-toolbar">
           <div className="kind-switch"><button className={draft.kind === 'short' ? 'selected' : ''} onClick={() => update({ ...draft, kind: 'short' })}>短帖</button><button className={draft.kind === 'long' ? 'selected' : ''} onClick={() => update({ ...draft, kind: 'long' })}>长文</button></div>
           <span className="toolbar-divider" />
-          <button className="icon-button" title="加粗" aria-label="加粗" onClick={() => format('**', '**')}><Bold size={17} /></button>
-          <button className="icon-button" title="二级标题" aria-label="二级标题" onClick={() => format('## ')}><Heading2 size={17} /></button>
-          <button className="icon-button" title="列表" aria-label="列表" onClick={() => format('- ')}><List size={17} /></button>
-          <button className="icon-button" title="插入链接" aria-label="插入链接" onClick={() => format('[', '](https://)', '链接说明')}><Link2 size={17} /></button>
-          <button className="icon-button" title="代码块" aria-label="代码块" onClick={() => format('\n```\n', '\n```\n', '命令或代码')}><Code2 size={17} /></button>
-          <span className="toolbar-divider" />
-          <button className="icon-button" title="添加图片" aria-label="添加图片" onClick={() => fileInput.current?.click()}><ImagePlus size={18} /></button>
-          <button className="icon-button desktop-action" title={focusMode ? '退出专注模式' : '专注模式'} aria-label={focusMode ? '退出专注模式' : '专注模式'} onClick={() => setFocusMode((curr) => !curr)}>
-            {focusMode ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-          </button>
+          <div className="editor-format-strip">
+            <button className="icon-button" title="加粗" aria-label="加粗" onClick={() => format('**', '**')}><Bold size={17} /></button>
+            <button className="icon-button" title="二级标题" aria-label="二级标题" onClick={() => format('## ')}><Heading2 size={17} /></button>
+            <button className="icon-button" title="列表" aria-label="列表" onClick={() => format('- ')}><List size={17} /></button>
+            <button className="icon-button" title="插入链接" aria-label="插入链接" onClick={() => format('[', '](https://)', '链接说明')}><Link2 size={17} /></button>
+            <button className="icon-button" title="代码块" aria-label="代码块" onClick={() => format('\n```\n', '\n```\n', '命令或代码')}><Code2 size={17} /></button>
+            <span className="toolbar-divider" />
+            <button className="icon-button" title="添加图片" aria-label="添加图片" onClick={() => fileInput.current?.click()}><ImagePlus size={18} /></button>
+            <button className="icon-button desktop-action" title={focusMode ? '退出专注模式' : '专注模式'} aria-label={focusMode ? '退出专注模式' : '专注模式'} onClick={() => setFocusMode((curr) => !curr)}>
+              {focusMode ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+            </button>
+          </div>
           <input ref={fileInput} className="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple onChange={handleFile} />
+          <WritingTools key={draft.id} draft={draft} materials={relatedMaterials} recent={recentDrafts}
+            getSelection={() => {
+              const field = textarea.current;
+              return field ? draft.body.slice(field.selectionStart, field.selectionEnd).trim() : '';
+            }}
+            onDerive={onDerive}
+            onChange={(body) => { setView('write'); update({ ...draft, body, status: 'draft' }); }}
+            onMarkdown={() => onCopy(draft, true)}
+            onOpenVersions={() => setVersionsOpen(true)}
+            onExportBlogMd={exportBlogMarkdown}
+          />
         </div>
-        <WritingTools key={draft.id} draft={draft} materials={relatedMaterials} recent={recentDrafts}
-          getSelection={() => {
-            const field = textarea.current;
-            return field ? draft.body.slice(field.selectionStart, field.selectionEnd).trim() : '';
-          }}
-          onDerive={onDerive}
-          onChange={(body) => { setView('write'); update({ ...draft, body, status: 'draft' }); }}
-          onMarkdown={() => onCopy(draft, true)}
-          onOpenVersions={() => setVersionsOpen(true)}
-          onExportBlogMd={exportBlogMarkdown}
-        />
         <div className="mobile-editor-tabs"><button className={view === 'write' ? 'selected' : ''} onClick={() => setView('write')}>撰写</button><button className={view === 'preview' ? 'selected' : ''} onClick={() => setView('preview')}>预览</button></div>
         <div className={`editor-write-view ${view === 'preview' ? 'mobile-hidden' : ''}`}><textarea ref={textarea} className="editor-body" aria-label="稿件正文" placeholder="写下一个发现，或者直接粘贴截图…" value={draft.body} onChange={(event) => update({ ...draft, body: event.target.value })} onPaste={handlePaste} spellCheck="false" />
           {draftAssets.length > 0 && <div className="editor-assets">{draftAssets.map((asset) => <figure key={asset.id}><AssetImage asset={asset} alt="稿件配图" width={640} height={420} /><button className="asset-remove" aria-label={`移除图片 ${asset.name}`} title="从当前稿件移除，历史发布快照不受影响" onClick={() => update({ ...draft, assetIds: draft.assetIds.filter((id) => id !== asset.id) })}><X size={16} /></button><figcaption><span>{asset.name}</span>{!asset.synced && <Cloud size={13} />}<AssetDownload asset={asset} label="保存" /></figcaption></figure>)}</div>}

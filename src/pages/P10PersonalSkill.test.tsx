@@ -47,8 +47,9 @@ describe('P10 个人 Skill 导入、改稿错题本、分体裁规则检查与�
     const editorField = await screen.findByLabelText<HTMLTextAreaElement>('稿件正文');
     expect(editorField.value).toBe(draft.body);
 
-    // 1. Open 个人规则 -> 导入 SKILL.md -> 预览 -> 确认导入
-    fireEvent.click(screen.getByRole('button', { name: '个人规则' }));
+    // 1. Open 更多写作工具 -> 个人规则 -> 导入 SKILL.md -> 预览 -> 确认导入
+    fireEvent.click(screen.getByRole('button', { name: '更多写作工具' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^个人规则/ }));
     const skillModal = await screen.findByRole('dialog');
     fireEvent.click(within(skillModal).getByRole('tab', { name: '导入 SKILL.md' }));
     fireEvent.change(within(skillModal).getByLabelText('SKILL.md 文本内容'), { target: { value: skillMd } });
@@ -89,7 +90,8 @@ describe('P10 个人 Skill 导入、改稿错题本、分体裁规则检查与�
     });
 
     // 3. Disable '史诗级更新' rule -> re-run 发布前检查 -> disabled rule no longer triggers!
-    fireEvent.click(screen.getByRole('button', { name: '个人规则' }));
+    fireEvent.click(screen.getByRole('button', { name: '更多写作工具' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^个人规则/ }));
     const disableModal = await screen.findByRole('dialog');
     fireEvent.click(within(disableModal).getByRole('button', { name: '停用规则 史诗级更新' }));
     fireEvent.click(within(disableModal).getByRole('button', { name: '完成并返回' }));
@@ -110,10 +112,11 @@ describe('P10 个人 Skill 导入、改稿错题本、分体裁规则检查与�
 
     render(<App />);
     const editorField = await screen.findByLabelText<HTMLTextAreaElement>('稿件正文');
-    // Select '真香' in textarea before clicking 个人规则
+    // Select '真香' in textarea before opening 个人规则
     editorField.setSelectionRange(4, 6);
 
-    fireEvent.click(screen.getByRole('button', { name: '个人规则' }));
+    fireEvent.click(screen.getByRole('button', { name: '更多写作工具' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^个人规则/ }));
     const modal = await screen.findByRole('dialog');
     expect(within(modal).getByLabelText('错题原句')).toHaveValue('真香');
 
