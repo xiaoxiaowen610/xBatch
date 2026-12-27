@@ -190,11 +190,13 @@ function localProjectDataPlugin(): Plugin {
 
 function serviceWorkerPrecache(): Plugin {
   let outDir = 'dist';
+  let basePath = '/';
   return {
     name: 'x-batch-sw-precache',
     apply: 'build',
     configResolved(config) {
       outDir = config.build.outDir;
+      basePath = config.base.endsWith('/') ? config.base : `${config.base}/`;
     },
     closeBundle() {
       const swPath = join(outDir, 'sw.js');
@@ -208,9 +210,10 @@ function serviceWorkerPrecache(): Plugin {
       hash.update(readFileSync(indexPath));
       for (const rel of files) hash.update(rel).update(readFileSync(join(outDir, rel)));
       const version = hash.digest('hex').slice(0, 10);
-      const urls = files.map((rel) => `/${rel}`);
+      const urls = files.map((rel) => `${basePath}${rel}`);
       const swSource = readFileSync(swPath, 'utf8')
         .replace("const CACHE = 'x-batch-shell-v1';", `const CACHE = 'x-batch-shell-${version}';`)
+        .replace("const BASE_PATH = '/';", `const BASE_PATH = ${JSON.stringify(basePath)};`)
         .replace('const PRECACHE_ASSETS = [];', `const PRECACHE_ASSETS = ${JSON.stringify(urls)};`);
       writeFileSync(swPath, swSource);
     },
@@ -218,6 +221,7 @@ function serviceWorkerPrecache(): Plugin {
 }
 
 export default defineConfig({
+  base: process.env.VITE_BASE_PATH || '/',
   plugins: [react(), localProjectDataPlugin(), serviceWorkerPrecache()],
   build: {
     rollupOptions: {

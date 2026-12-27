@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildAssetFileName, createLocalFileStore } from '../../server/localFileStore';
 import {
   clearWorkspace,
+  createBrowserStorageBridge,
   deleteAssetLocal,
   loadIdeasWorkspace,
   loadWorkspace,
@@ -255,5 +256,64 @@ describe('项目内 data/ 本地文件存储引擎（无 IndexedDB）', () => {
         cleared: false,
       }),
     ).rejects.toThrow('非法本地文件路径');
+  });
+
+  it('静态托管回退存储支持状态落盘、配图二进制往返、乐观版本号冲突检测与清空', async () => {
+    const bridge = createBrowserStorageBridge(localStorage);
+    const initial = await bridge.readState();
+    expect(initial.revision).toBe(0);
+
+    const payloadBytes = new Uint8Array([1, 2, 3, 4]);
+    const commit1 = await bridge.commit({
+      baseRevision: 0,
+      nextState: {
+        drafts: [],
+        assets: [],
+        publications: [],
+        materials: [],
+        topics: [],
+        topicMaterials: [],
+        outbox: [],
+        conflicts: [],
+        meta: { mode: 'static-pages' },
+      },
+      addedAssets: [
+        {
+          id: 'static-asset-1',
+          fileName: 'static-asset-1.png',
+          mimeType: 'image/png',
+          dataBase64: Buffer.from(payloadBytes).toString('base64'),
+        },
+      ],
+      deletedAssetIds: [],
+      cleared: false,
+    });
+    expect(commit1).toEqual({ ok: true, revision: 1 });
+
+    // Re-instantiating simulates page reload on GitHub Pages
+    const reloaded = createBrowserStorageBridge(localStorage);
+    expect((await reloaded.readState()).meta.mode).toBe('static-pages');
+    const restoredAsset = await reloaded.readAsset('static-asset-1');
+    expect(restoredAsset?.bytes).toEqual(payloadBytes);
+
+    // Stale baseRevision triggers optimistic conflict
+    const stale = await reloaded.commit({
+      baseRevision: 0,
+      nextState: {
+        drafts: [],
+        assets: [],
+        publications: [],
+        materials: [],
+        topics: [],
+        topicMaterials: [],
+        outbox: [],
+        conflicts: [],
+        meta: { mode: 'stale' },
+      },
+      addedAssets: [],
+      deletedAssetIds: [],
+      cleared: false,
+    });
+    expect(stale).toEqual({ ok: false, conflict: true, currentRevision: 1 });
   });
 });

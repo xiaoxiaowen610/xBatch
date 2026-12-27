@@ -120,13 +120,159 @@ async function blobToBase64Bytes(blob: Blob): Promise<string> {
   return btoa(binary);
 }
 
+const STATIC_STATE_KEY = 'xbatch.static.state.v1';
+const STATIC_ASSET_PREFIX = 'xbatch.static.asset.v1.';
+
+function emptySnapshot(): DiskStateSnapshot {
+  return {
+    revision: 0,
+    drafts: [],
+    assets: [],
+    publications: [],
+    materials: [],
+    topics: [],
+    topicMaterials: [],
+    outbox: [],
+    conflicts: [],
+    meta: {},
+  };
+}
+
+function base64ToUint8Array(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+export function createBrowserStorageBridge(storage?: Storage): LocalStoreBridge {
+  const memAssets = new Map<string, { bytes: Uint8Array; mimeType: string; fileName: string }>();
+  let memState: DiskStateSnapshot | null = null;
+
+  const store = () => {
+    if (storage) return storage;
+    try { return window.localStorage; } catch { return null; }
+  };
+
+  const readCurrent = (): DiskStateSnapshot => {
+    const s = store();
+    if (s) {
+      try {
+        const raw = s.getItem(STATIC_STATE_KEY);
+        if (raw) return { ...emptySnapshot(), ...(JSON.parse(raw) as Partial<DiskStateSnapshot>) };
+      } catch { /* fall back to memory/empty */ }
+    }
+    return memState ? structuredClone(memState) : emptySnapshot();
+  };
+
+  return {
+    async readState() {
+      return readCurrent();
+    },
+    async readAsset(id: string) {
+      const cached = memAssets.get(id);
+      if (cached) return cached;
+      const s = store();
+      if (!s) return null;
+      try {
+        const raw = s.getItem(`${STATIC_ASSET_PREFIX}${id}`);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as { mimeType: string; fileName: string; dataBase64: string };
+        const decoded = {
+          bytes: base64ToUint8Array(parsed.dataBase64),
+          mimeType: parsed.mimeType || 'image/png',
+          fileName: parsed.fileName || id,
+        };
+        memAssets.set(id, decoded);
+        return decoded;
+      } catch {
+        return null;
+      }
+    },
+    async commit(payload: CommitPayload) {
+      const current = readCurrent();
+      if (payload.baseRevision !== current.revision) {
+        return { ok: false, conflict: true, currentRevision: current.revision };
+      }
+      const nextRevision = current.revision + 1;
+      const nextSnapshot: DiskStateSnapshot = { ...payload.nextState, revision: nextRevision };
+      const s = store();
+
+      if (payload.cleared) {
+        memAssets.clear();
+        if (s) {
+          for (let i = s.length - 1; i >= 0; i -= 1) {
+            const key = s.key(i);
+            if (key && key.startsWith(STATIC_ASSET_PREFIX)) s.removeItem(key);
+          }
+        }
+      }
+
+      for (const deletedId of payload.deletedAssetIds) {
+        memAssets.delete(deletedId);
+        try { s?.removeItem(`${STATIC_ASSET_PREFIX}${deletedId}`); } catch {}
+      }
+
+      for (const asset of payload.addedAssets) {
+        memAssets.set(asset.id, {
+          bytes: base64ToUint8Array(asset.dataBase64),
+          mimeType: asset.mimeType,
+          fileName: asset.fileName,
+        });
+        try {
+          s?.setItem(
+            `${STATIC_ASSET_PREFIX}${asset.id}`,
+            JSON.stringify({ mimeType: asset.mimeType, fileName: asset.fileName, dataBase64: asset.dataBase64 }),
+          );
+        } catch {
+          // Keep asset in memory for current session if localStorage quota is tight
+        }
+      }
+
+      memState = structuredClone(nextSnapshot);
+      try {
+        s?.setItem(STATIC_STATE_KEY, JSON.stringify(nextSnapshot));
+      } catch {
+        // Keep state in memory if browser storage quota is exceeded
+      }
+      return { ok: true, revision: nextRevision };
+    },
+  };
+}
+
+let browserFallbackBridge: LocalStoreBridge | null = null;
+let detectedStaticHost = false;
+
+function isLoopbackHost() {
+  if (typeof window === 'undefined') return true;
+  return ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+}
+
+function getBrowserFallback(): LocalStoreBridge {
+  if (!browserFallbackBridge) browserFallbackBridge = createBrowserStorageBridge();
+  return browserFallbackBridge;
+}
+
 const httpBridge: LocalStoreBridge = {
   async readState() {
+    if (detectedStaticHost || !isLoopbackHost()) {
+      detectedStaticHost = true;
+      return getBrowserFallback().readState();
+    }
     const res = await nativeFetch('/__xbatch_fs/state', { headers: LOCAL_HEADERS, cache: 'no-store' });
+    const contentType = res.headers.get('content-type') || '';
+    if (res.status === 404 || (res.ok && !contentType.includes('application/json'))) {
+      detectedStaticHost = true;
+      return getBrowserFallback().readState();
+    }
     if (!res.ok) throw new Error(`读取项目 data 目录失败（HTTP ${res.status}）`);
     return (await res.json()) as DiskStateSnapshot;
   },
   async readAsset(id: string) {
+    if (detectedStaticHost || !isLoopbackHost()) {
+      detectedStaticHost = true;
+      return getBrowserFallback().readAsset(id);
+    }
     const res = await nativeFetch(`/__xbatch_fs/asset/${encodeURIComponent(id)}`, {
       headers: LOCAL_HEADERS,
       cache: 'no-store',
@@ -141,6 +287,10 @@ const httpBridge: LocalStoreBridge = {
     };
   },
   async commit(payload: CommitPayload) {
+    if (detectedStaticHost || !isLoopbackHost()) {
+      detectedStaticHost = true;
+      return getBrowserFallback().commit(payload);
+    }
     const res = await nativeFetch('/__xbatch_fs/commit', {
       method: 'POST',
       headers: { ...LOCAL_HEADERS, 'Content-Type': 'application/json' },

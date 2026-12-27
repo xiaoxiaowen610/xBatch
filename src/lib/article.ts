@@ -86,6 +86,9 @@ export async function extractArticle(url: string): Promise<Article> {
   });
   const result = await response.json().catch(() => null);
   if (!response.ok || typeof result?.html !== 'string' || typeof result.url !== 'string') {
+    if (response.status === 404 && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+      throw new Error('静态托管环境暂不支持自动抓网页，请打开原文后使用「手贴摘录」。');
+    }
     throw new Error(typeof result?.error === 'string' ? result.error : '正文读取失败，请重试或手动粘贴。');
   }
   return parseArticle(result.html, result.url);
