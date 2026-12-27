@@ -229,12 +229,21 @@ export async function loadOfficialRssFeeds(customUrls: string[] = [], now = new 
   const endpoints = [...DEFAULT_OFFICIAL_RSS_FEEDS, ...customEndpoints];
   const results = await Promise.allSettled(
     endpoints.map(async (endpoint) => {
-      const response = await fetch(endpoint.url, {
-        credentials: 'omit',
-        referrerPolicy: 'no-referrer',
-        redirect: 'error',
-        signal: AbortSignal.timeout(8000),
-      });
+      let response: Response;
+      try {
+        response = await fetch(endpoint.url, {
+          credentials: 'omit',
+          referrerPolicy: 'no-referrer',
+          redirect: 'error',
+          signal: AbortSignal.timeout(8000),
+        });
+      } catch {
+        // Fallback to local Vite same-origin RSS forwarder when browser CORS blocks direct XML read
+        response = await fetch(`/__xbatch_rss?url=${encodeURIComponent(endpoint.url)}`, {
+          headers: { 'X-XBatch-Local': '1' },
+          signal: AbortSignal.timeout(8000),
+        });
+      }
       if (!response.ok) throw new Error(`${endpoint.name} 响应 ${response.status}`);
       const xml = await response.text();
       return parseSyndicationXml(xml, endpoint, now);

@@ -137,8 +137,8 @@ export function AccountModal({
         <div className="account-status">
           <span className="account-status-icon">{session ? <CloudCheck size={23} /> : <CloudOff size={23} />}</span>
           <div>
-            <h3>{session ? '私人云端工作区' : '本机工作区'}</h3>
-            <p>{session ? session.email : '草稿和图片只保存在当前浏览器。'}</p>
+            <h3>{session ? '私人云端工作区' : '本地项目文件工作区'}</h3>
+            <p>{session ? session.email : '不依赖 IndexedDB，所有草稿、灵感与原图直接实时保存在项目 data/ 目录中。'}</p>
           </div>
         </div>
 
@@ -223,8 +223,8 @@ export function AccountModal({
             <div className="setup-note">
               <Database size={19} />
               <div>
-                <strong>跨设备同步尚未配置</strong>
-                <p>本机写稿和发布留存已可使用。配置 Supabase 后，才会启用邮箱登录与私有云同步。</p>
+                <strong>当前使用本地项目文件模式（无需后端与 Supabase）</strong>
+                <p>草稿实时输出为 <code>data/drafts/*.md</code>，已发记录存为 <code>data/published/*.md</code>，灵感汇总在 <code>data/ideas.md</code>，配图原件在 <code>data/assets/</code>，全量状态在 <code>data/workspace.json</code>，换浏览器或清缓存均不会丢失。</p>
               </div>
             </div>
             <ol className="setup-steps">

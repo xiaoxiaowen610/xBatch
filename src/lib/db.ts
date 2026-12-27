@@ -1,252 +1,518 @@
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import { entryStore, type Entries } from './routine';
 import { postIdFromUrl, samePostUrl } from './drafts';
-import type { Asset, Draft, DraftConflict, IdeasWorkspaceData, Material, Publication, SyncOperation, Topic, TopicMaterial, WorkspaceData } from '../types';
+import type {
+  Asset,
+  Draft,
+  DraftConflict,
+  IdeasWorkspaceData,
+  Material,
+  Publication,
+  SyncOperation,
+  Topic,
+  TopicMaterial,
+  WorkspaceData,
+} from '../types';
 
-const DATABASE = 'x-batch.workspace';
-const VERSION = 2;
+type StoredAssetMeta = Omit<Asset, 'blob'> & {
+  fileName: string;
+};
 
-interface WorkspaceSchema extends DBSchema {
-  drafts: { key: string; value: Draft };
-  assets: { key: string; value: Asset };
-  publications: { key: string; value: Publication; indexes: { byIntent: string } };
-  materials: { key: string; value: Material; indexes: { byNormalizedUrl: string } };
-  topics: { key: string; value: Topic };
-  topicMaterials: { key: string; value: TopicMaterial; indexes: { byTopic: string; byMaterial: string } };
-  outbox: { key: string; value: SyncOperation; indexes: { byQueuedAt: string } };
-  conflicts: { key: string; value: DraftConflict; indexes: { byDraft: string } };
-  meta: { key: string; value: { key: string; value: string } };
+type StoredSyncOperation =
+  | Exclude<SyncOperation, { entity: 'asset' }>
+  | {
+    operationId: string;
+    entity: 'asset';
+    queuedAt: string;
+    asset: Omit<Asset, 'blob'>;
+  };
+
+interface DiskStateSnapshot {
+  revision: number;
+  drafts: Draft[];
+  assets: StoredAssetMeta[];
+  publications: Publication[];
+  materials: Material[];
+  topics: Topic[];
+  topicMaterials: TopicMaterial[];
+  outbox: StoredSyncOperation[];
+  conflicts: DraftConflict[];
+  meta: Record<string, string>;
 }
 
-let database: Promise<IDBPDatabase<WorkspaceSchema>> | undefined;
+interface CommitPayload {
+  baseRevision: number;
+  nextState: Omit<DiskStateSnapshot, 'revision'>;
+  addedAssets: { id: string; fileName: string; mimeType: string; dataBase64: string }[];
+  deletedAssetIds: string[];
+  cleared: boolean;
+}
 
-function db() {
-  database ??= openDB<WorkspaceSchema>(DATABASE, VERSION, {
-    upgrade(database, oldVersion) {
-      if (oldVersion < 1) {
-        database.createObjectStore('drafts', { keyPath: 'id' });
-        database.createObjectStore('assets', { keyPath: 'id' });
-        const publications = database.createObjectStore('publications', { keyPath: 'id' });
-        publications.createIndex('byIntent', 'intentId', { unique: true });
-        const outbox = database.createObjectStore('outbox', { keyPath: 'operationId' });
-        outbox.createIndex('byQueuedAt', 'queuedAt');
-        const conflicts = database.createObjectStore('conflicts', { keyPath: 'id' });
-        conflicts.createIndex('byDraft', 'draftId');
-        database.createObjectStore('meta', { keyPath: 'key' });
+type CommitResponse =
+  | { ok: true; revision: number }
+  | { ok: false; conflict: true; currentRevision: number };
+
+export interface LocalStoreBridge {
+  readState(): Promise<DiskStateSnapshot>;
+  readAsset(id: string): Promise<{ bytes: Uint8Array; mimeType: string; fileName: string } | null>;
+  commit(payload: CommitPayload): Promise<CommitResponse>;
+  flush?(): Promise<void>;
+}
+
+declare global {
+  // Injected in Vitest setup so unit tests exercise the real Node file store without colliding with fetch mocks
+  var __XBATCH_TEST_STORE__: LocalStoreBridge | undefined;
+}
+
+const nativeFetch = globalThis.fetch.bind(globalThis);
+const LOCAL_HEADERS = { 'X-XBatch-Local': '1' };
+const blobCache = new Map<string, Blob>();
+let clientMutex: Promise<void> = Promise.resolve();
+
+function withClientLock<T>(work: () => Promise<T>): Promise<T> {
+  const run = clientMutex.then(work);
+  clientMutex = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+function safeSlug(input: string, fallback = 'image') {
+  const cleaned = input
+    .trim()
+    .replace(/[\\/:*?"<>|\r\n\t]+/g, '-')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 28);
+  return cleaned || fallback;
+}
+
+function assetFileName(id: string, name: string, mimeType: string) {
+  const safeId = id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 36) || 'asset';
+  const dot = name.lastIndexOf('.');
+  const rawExt = dot >= 0 ? name.slice(dot).toLowerCase() : '';
+  const ext = /^\.(png|jpg|jpeg|webp|gif)$/.test(rawExt)
+    ? rawExt
+    : mimeType === 'image/jpeg'
+      ? '.jpg'
+      : mimeType === 'image/webp'
+        ? '.webp'
+        : mimeType === 'image/gif'
+          ? '.gif'
+          : '.png';
+  const stem = safeSlug(dot >= 0 ? name.slice(0, dot) : name);
+  return `${safeId}-${stem}${ext}`;
+}
+
+async function blobToBase64Bytes(blob: Blob): Promise<string> {
+  const bytes = typeof blob.arrayBuffer === 'function'
+    ? new Uint8Array(await blob.arrayBuffer())
+    : await new Promise<Uint8Array>((resolveBytes, rejectBytes) => {
+      const reader = new FileReader();
+      reader.onload = () => resolveBytes(new Uint8Array(reader.result as ArrayBuffer));
+      reader.onerror = () => rejectBytes(reader.error || new Error('无法读取图片二进制'));
+      reader.readAsArrayBuffer(blob);
+    });
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+  }
+  return btoa(binary);
+}
+
+const httpBridge: LocalStoreBridge = {
+  async readState() {
+    const res = await nativeFetch('/__xbatch_fs/state', { headers: LOCAL_HEADERS, cache: 'no-store' });
+    if (!res.ok) throw new Error(`读取项目 data 目录失败（HTTP ${res.status}）`);
+    return (await res.json()) as DiskStateSnapshot;
+  },
+  async readAsset(id: string) {
+    const res = await nativeFetch(`/__xbatch_fs/asset/${encodeURIComponent(id)}`, {
+      headers: LOCAL_HEADERS,
+      cache: 'no-store',
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`读取本地配图文件失败（HTTP ${res.status}）`);
+    const buf = await res.arrayBuffer();
+    return {
+      bytes: new Uint8Array(buf),
+      mimeType: res.headers.get('content-type') || 'image/png',
+      fileName: id,
+    };
+  },
+  async commit(payload: CommitPayload) {
+    const res = await nativeFetch('/__xbatch_fs/commit', {
+      method: 'POST',
+      headers: { ...LOCAL_HEADERS, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (res.status !== 200 && res.status !== 409) {
+      throw new Error(`写入项目 data 目录失败（HTTP ${res.status}）`);
+    }
+    return (await res.json()) as CommitResponse;
+  },
+};
+
+function activeStore(): LocalStoreBridge {
+  return globalThis.__XBATCH_TEST_STORE__ ?? httpBridge;
+}
+
+async function resolveAssetBlob(id: string, mimeType: string): Promise<Blob> {
+  const cached = blobCache.get(id);
+  if (cached) return cached;
+  const loaded = await activeStore().readAsset(id);
+  const blob = new Blob([loaded ? (loaded.bytes as BlobPart) : new Uint8Array()], { type: mimeType });
+  if (loaded) blobCache.set(id, blob);
+  return blob;
+}
+
+interface WorkingState {
+  drafts: Map<string, Draft>;
+  assets: Map<string, Asset>;
+  assetFileNames: Map<string, string>;
+  publications: Map<string, Publication>;
+  materials: Map<string, Material>;
+  topics: Map<string, Topic>;
+  topicMaterials: Map<string, TopicMaterial>;
+  outbox: Map<string, SyncOperation>;
+  conflicts: Map<string, DraftConflict>;
+  meta: Map<string, string>;
+  addedAssets: Map<string, Asset>;
+  deletedAssetIds: Set<string>;
+  cleared: boolean;
+  dirty: boolean;
+}
+
+async function hydrateWorkingState(disk: DiskStateSnapshot): Promise<WorkingState> {
+  const assets = new Map<string, Asset>();
+  const assetFileNames = new Map<string, string>();
+  for (const meta of disk.assets) {
+    const { fileName, ...rest } = meta;
+    assetFileNames.set(meta.id, fileName);
+    const blob = await resolveAssetBlob(meta.id, meta.mimeType);
+    assets.set(meta.id, { ...rest, blob });
+  }
+
+  const outbox = new Map<string, SyncOperation>();
+  for (const op of disk.outbox) {
+    if (op.entity === 'asset') {
+      const existing = assets.get(op.asset.id);
+      const blob = existing?.blob || await resolveAssetBlob(op.asset.id, op.asset.mimeType);
+      outbox.set(op.operationId, { ...op, asset: { ...op.asset, blob } });
+    } else {
+      outbox.set(op.operationId, op);
+    }
+  }
+
+  return {
+    drafts: new Map(disk.drafts.map((item) => [item.id, item])),
+    assets,
+    assetFileNames,
+    publications: new Map(disk.publications.map((item) => [item.id, item])),
+    materials: new Map(disk.materials.map((item) => [item.id, item])),
+    topics: new Map(disk.topics.map((item) => [item.id, item])),
+    topicMaterials: new Map(disk.topicMaterials.map((item) => [item.id, item])),
+    outbox,
+    conflicts: new Map(disk.conflicts.map((item) => [item.id, item])),
+    meta: new Map(Object.entries(disk.meta)),
+    addedAssets: new Map(),
+    deletedAssetIds: new Set(),
+    cleared: false,
+    dirty: false,
+  };
+}
+
+function putAssetInWorkingState(ws: WorkingState, asset: Asset) {
+  const existing = ws.assets.get(asset.id);
+  const fileName = ws.assetFileNames.get(asset.id) || assetFileName(asset.id, asset.name, asset.mimeType);
+  ws.assetFileNames.set(asset.id, fileName);
+  if (!existing || existing.blob.size !== asset.blob.size || existing.mimeType !== asset.mimeType) {
+    ws.addedAssets.set(asset.id, asset);
+  }
+  ws.deletedAssetIds.delete(asset.id);
+  ws.assets.set(asset.id, asset);
+  blobCache.set(asset.id, asset.blob);
+  ws.dirty = true;
+}
+
+async function runTx<T>(fn: (ws: WorkingState) => Promise<T> | T): Promise<T> {
+  return withClientLock(async () => {
+    const store = activeStore();
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const disk = await store.readState();
+      const ws = await hydrateWorkingState(disk);
+      const result = await fn(ws);
+      if (!ws.dirty) return result;
+
+      const addedAssets = await Promise.all(
+        [...ws.addedAssets.values()].map(async (asset) => ({
+          id: asset.id,
+          fileName: ws.assetFileNames.get(asset.id) || assetFileName(asset.id, asset.name, asset.mimeType),
+          mimeType: asset.mimeType,
+          dataBase64: await blobToBase64Bytes(asset.blob),
+        })),
+      );
+
+      const storedAssets: StoredAssetMeta[] = [...ws.assets.values()].map(({ blob: _b, ...rest }) => ({
+        ...rest,
+        fileName: ws.assetFileNames.get(rest.id) || assetFileName(rest.id, rest.name, rest.mimeType),
+      }));
+
+      const storedOutbox: StoredSyncOperation[] = [...ws.outbox.values()].map((op) => {
+        if (op.entity !== 'asset') return op;
+        const { blob: _b, ...assetMeta } = op.asset;
+        return { ...op, asset: assetMeta };
+      });
+
+      const commitRes = await store.commit({
+        baseRevision: disk.revision,
+        nextState: {
+          drafts: [...ws.drafts.values()],
+          assets: storedAssets,
+          publications: [...ws.publications.values()],
+          materials: [...ws.materials.values()],
+          topics: [...ws.topics.values()],
+          topicMaterials: [...ws.topicMaterials.values()],
+          outbox: storedOutbox,
+          conflicts: [...ws.conflicts.values()],
+          meta: Object.fromEntries(ws.meta.entries()),
+        },
+        addedAssets,
+        deletedAssetIds: [...ws.deletedAssetIds],
+        cleared: ws.cleared,
+      });
+
+      if (commitRes.ok) {
+        if (ws.cleared) blobCache.clear();
+        for (const deletedId of ws.deletedAssetIds) blobCache.delete(deletedId);
+        return result;
       }
-      if (oldVersion < 2) {
-        const materials = database.createObjectStore('materials', { keyPath: 'id' });
-        materials.createIndex('byNormalizedUrl', 'normalizedUrl');
-        database.createObjectStore('topics', { keyPath: 'id' });
-        const topicMaterials = database.createObjectStore('topicMaterials', { keyPath: 'id' });
-        topicMaterials.createIndex('byTopic', 'topicId');
-        topicMaterials.createIndex('byMaterial', 'materialId');
-      }
-    },
+    }
+    throw new Error('本地项目文件并发写入繁忙，请稍后重试。');
   });
-  return database;
 }
 
 export async function loadWorkspace(): Promise<WorkspaceData> {
-  const database = await db();
-  const [drafts, assets, publications, outbox, conflicts] = await Promise.all([
-    database.getAll('drafts'),
-    database.getAll('assets'),
-    database.getAll('publications'),
-    database.getAllFromIndex('outbox', 'byQueuedAt'),
-    database.getAll('conflicts'),
-  ]);
-  return {
-    drafts: drafts.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-    assets,
-    publications: publications.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)),
-    outbox: outbox.sort((a, b) => a.queuedAt.localeCompare(b.queuedAt) || (a.entity === 'draft' && b.entity === 'draft' && a.draft.id === b.draft.id ? a.draft.localRevision - b.draft.localRevision : 0)),
-    conflicts,
-  };
+  return runTx((ws) => {
+    const drafts = [...ws.drafts.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const assets = [...ws.assets.values()];
+    const publications = [...ws.publications.values()].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+    const outbox = [...ws.outbox.values()].sort(
+      (a, b) =>
+        a.queuedAt.localeCompare(b.queuedAt)
+        || (a.entity === 'draft' && b.entity === 'draft' && a.draft.id === b.draft.id
+          ? a.draft.localRevision - b.draft.localRevision
+          : 0),
+    );
+    const conflicts = [...ws.conflicts.values()];
+    return { drafts, assets, publications, outbox, conflicts };
+  });
 }
 
 export async function saveAssetsLocal(assets: Asset[]) {
-  const database = await db();
-  const transaction = database.transaction('assets', 'readwrite');
-  await Promise.all(assets.map((asset) => transaction.store.put(asset)));
-  await transaction.done;
+  await runTx((ws) => {
+    for (const asset of assets) putAssetInWorkingState(ws, asset);
+  });
 }
 
 export async function saveDraftLocal(draft: Draft, assets: Asset[], operations: SyncOperation[] = []) {
-  const database = await db();
-  const transaction = database.transaction(['drafts', 'assets', 'outbox'], 'readwrite');
-  await transaction.objectStore('drafts').put(draft);
-  await Promise.all(assets.map((asset) => transaction.objectStore('assets').put(asset)));
-  await Promise.all(operations.map((operation) => transaction.objectStore('outbox').put(operation)));
-  await transaction.done;
+  await runTx((ws) => {
+    ws.drafts.set(draft.id, draft);
+    for (const asset of assets) putAssetInWorkingState(ws, asset);
+    for (const op of operations) ws.outbox.set(op.operationId, op);
+    ws.dirty = true;
+  });
 }
 
 export async function markAssetSynced(id: string) {
-  const database = await db();
-  const asset = await database.get('assets', id);
-  if (asset) await database.put('assets', { ...asset, synced: true });
+  await runTx((ws) => {
+    const asset = ws.assets.get(id);
+    if (asset) {
+      ws.assets.set(id, { ...asset, synced: true });
+      ws.dirty = true;
+    }
+  });
 }
 
 export async function loadIdeasWorkspace(): Promise<IdeasWorkspaceData> {
-  const database = await db();
-  const [materials, topics, topicMaterials] = await Promise.all([
-    database.getAll('materials'),
-    database.getAll('topics'),
-    database.getAll('topicMaterials'),
-  ]);
-  return {
-    materials: materials.filter((item) => !item.deletedAt).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-    topics: topics.filter((item) => !item.deletedAt).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-    topicMaterials: topicMaterials.filter((item) => !item.deletedAt).sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt)),
-  };
+  return runTx((ws) => ({
+    materials: [...ws.materials.values()]
+      .filter((item) => !item.deletedAt)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    topics: [...ws.topics.values()]
+      .filter((item) => !item.deletedAt)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    topicMaterials: [...ws.topicMaterials.values()]
+      .filter((item) => !item.deletedAt)
+      .sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt)),
+  }));
 }
 
 export async function saveMaterialLocal(material: Material, additions: Asset[] = [], queueForCloud = false) {
-  const database = await db();
-  const transaction = database.transaction(['materials', 'assets', 'outbox'], 'readwrite');
-  if ((await transaction.objectStore('materials').get(material.id))?.restored) material = { ...material, restored: true };
-  await transaction.objectStore('materials').put(material);
-  await Promise.all(additions.map((asset) => transaction.objectStore('assets').put(asset)));
-  if (queueForCloud) {
-    const now = new Date().toISOString();
-    const operations = await transaction.objectStore('outbox').getAll();
-    const existingOp = operations.find((op): op is Extract<SyncOperation, { entity: 'material' }> => op.entity === 'material' && op.material.id === material.id);
-    await transaction.objectStore('outbox').put({
-      operationId: existingOp?.operationId || crypto.randomUUID(),
-      entity: 'material',
-      queuedAt: existingOp?.queuedAt || now,
-      material,
-    });
-    const assets = await transaction.objectStore('assets').getAll();
-    for (const asset of assets.filter((item) => material.assetIds.includes(item.id) && !item.synced)) {
-      if (operations.some((op) => op.entity === 'asset' && op.asset.id === asset.id)) continue;
-      await transaction.objectStore('outbox').put({
-        operationId: crypto.randomUUID(),
-        entity: 'asset',
-        queuedAt: now,
-        asset: { ...asset, materialId: asset.materialId || material.id },
+  await runTx((ws) => {
+    const nextMat = ws.materials.get(material.id)?.restored ? { ...material, restored: true } : material;
+    ws.materials.set(nextMat.id, nextMat);
+    for (const asset of additions) putAssetInWorkingState(ws, asset);
+    if (queueForCloud) {
+      const now = new Date().toISOString();
+      const operations = [...ws.outbox.values()];
+      const existingOp = operations.find(
+        (op): op is Extract<SyncOperation, { entity: 'material' }> =>
+          op.entity === 'material' && op.material.id === nextMat.id,
+      );
+      const opId = existingOp?.operationId || crypto.randomUUID();
+      ws.outbox.set(opId, {
+        operationId: opId,
+        entity: 'material',
+        queuedAt: existingOp?.queuedAt || now,
+        material: nextMat,
       });
+      for (const asset of [...ws.assets.values()].filter((item) => nextMat.assetIds.includes(item.id) && !item.synced)) {
+        if ([...ws.outbox.values()].some((op) => op.entity === 'asset' && op.asset.id === asset.id)) continue;
+        const assetOpId = crypto.randomUUID();
+        ws.outbox.set(assetOpId, {
+          operationId: assetOpId,
+          entity: 'asset',
+          queuedAt: now,
+          asset: { ...asset, materialId: asset.materialId || nextMat.id },
+        });
+      }
     }
-  }
-  await transaction.done;
+    ws.dirty = true;
+  });
 }
 
 export async function saveTopicLocal(topic: Topic, queueForCloud = false) {
-  const database = await db();
-  const transaction = database.transaction(['topics', 'outbox'], 'readwrite');
-  if ((await transaction.objectStore('topics').get(topic.id))?.restored) topic = { ...topic, restored: true };
-  await transaction.objectStore('topics').put(topic);
-  if (queueForCloud) {
-    const operations = await transaction.objectStore('outbox').getAll();
-    const existingOp = operations.find((op): op is Extract<SyncOperation, { entity: 'topic' }> => op.entity === 'topic' && op.topic.id === topic.id);
-    await transaction.objectStore('outbox').put({
-      operationId: existingOp?.operationId || crypto.randomUUID(),
-      entity: 'topic',
-      queuedAt: existingOp?.queuedAt || new Date().toISOString(),
-      topic,
-    });
-  }
-  await transaction.done;
+  await runTx((ws) => {
+    const nextTopic = ws.topics.get(topic.id)?.restored ? { ...topic, restored: true } : topic;
+    ws.topics.set(nextTopic.id, nextTopic);
+    if (queueForCloud) {
+      const existingOp = [...ws.outbox.values()].find(
+        (op): op is Extract<SyncOperation, { entity: 'topic' }> =>
+          op.entity === 'topic' && op.topic.id === nextTopic.id,
+      );
+      const opId = existingOp?.operationId || crypto.randomUUID();
+      ws.outbox.set(opId, {
+        operationId: opId,
+        entity: 'topic',
+        queuedAt: existingOp?.queuedAt || new Date().toISOString(),
+        topic: nextTopic,
+      });
+    }
+    ws.dirty = true;
+  });
 }
 
 export async function saveTopicMaterialLocal(relation: TopicMaterial, queueForCloud = false) {
-  const database = await db();
-  const transaction = database.transaction(['topicMaterials', 'outbox'], 'readwrite');
-  if ((await transaction.objectStore('topicMaterials').get(relation.id))?.restored) relation = { ...relation, restored: true };
-  await transaction.objectStore('topicMaterials').put(relation);
-  if (queueForCloud) {
-    const operations = await transaction.objectStore('outbox').getAll();
-    const existingOp = operations.find((op): op is Extract<SyncOperation, { entity: 'topic_material' }> => op.entity === 'topic_material' && op.topicMaterial.id === relation.id);
-    await transaction.objectStore('outbox').put({
-      operationId: existingOp?.operationId || crypto.randomUUID(),
-      entity: 'topic_material',
-      queuedAt: existingOp?.queuedAt || new Date().toISOString(),
-      topicMaterial: relation,
-    });
-  }
-  await transaction.done;
+  await runTx((ws) => {
+    const nextRel = ws.topicMaterials.get(relation.id)?.restored ? { ...relation, restored: true } : relation;
+    ws.topicMaterials.set(nextRel.id, nextRel);
+    if (queueForCloud) {
+      const existingOp = [...ws.outbox.values()].find(
+        (op): op is Extract<SyncOperation, { entity: 'topic_material' }> =>
+          op.entity === 'topic_material' && op.topicMaterial.id === nextRel.id,
+      );
+      const opId = existingOp?.operationId || crypto.randomUUID();
+      ws.outbox.set(opId, {
+        operationId: opId,
+        entity: 'topic_material',
+        queuedAt: existingOp?.queuedAt || new Date().toISOString(),
+        topicMaterial: nextRel,
+      });
+    }
+    ws.dirty = true;
+  });
+}
+
+function sameStructuredPayload(a: unknown, b: unknown) {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 export async function acknowledgeIdea(operation: Extract<SyncOperation, { entity: 'material' | 'topic' | 'topic_material' }>) {
-  const database = await db();
-  const transaction = database.transaction(['materials', 'topics', 'topicMaterials', 'outbox'], 'readwrite');
-  const outbox = transaction.objectStore('outbox');
-  // 连续修改复用操作 ID，甚至可能落在同一毫秒。只确认实际发出的快照。
-  const queued = await outbox.get(operation.operationId);
-  if (JSON.stringify(queued) === JSON.stringify(operation)) {
-    const store = transaction.objectStore(operation.entity === 'material' ? 'materials' : operation.entity === 'topic' ? 'topics' : 'topicMaterials');
-    const sent = operation.entity === 'material' ? operation.material : operation.entity === 'topic' ? operation.topic : operation.topicMaterial;
-    const current = await store.get(sent.id);
-    if (current && JSON.stringify(current) === JSON.stringify(sent)) {
-      await store.put({ ...current, synced: true, restored: false });
+  await runTx((ws) => {
+    const queued = ws.outbox.get(operation.operationId);
+    if (!sameStructuredPayload(queued, operation)) return;
+    if (operation.entity === 'material') {
+      const current = ws.materials.get(operation.material.id);
+      if (current && sameStructuredPayload(current, operation.material)) {
+        ws.materials.set(current.id, { ...current, synced: true, restored: false });
+      }
+    } else if (operation.entity === 'topic') {
+      const current = ws.topics.get(operation.topic.id);
+      if (current && sameStructuredPayload(current, operation.topic)) {
+        ws.topics.set(current.id, { ...current, synced: true, restored: false });
+      }
+    } else {
+      const current = ws.topicMaterials.get(operation.topicMaterial.id);
+      if (current && sameStructuredPayload(current, operation.topicMaterial)) {
+        ws.topicMaterials.set(current.id, { ...current, synced: true, restored: false });
+      }
     }
-    await outbox.delete(operation.operationId);
-  }
-  await transaction.done;
+    ws.outbox.delete(operation.operationId);
+    ws.dirty = true;
+  });
 }
 
 export async function mergeMaterialFromCloud(remote: Material) {
-  const database = await db();
-  const transaction = database.transaction(['materials', 'outbox'], 'readwrite');
-  const local = await transaction.objectStore('materials').get(remote.id);
-  const operations = await transaction.objectStore('outbox').getAll();
-  const pending = operations.some((op) => op.entity === 'material' && op.material.id === remote.id);
-  if (!pending && (!local || (local.synced !== false && local.updatedAt <= remote.updatedAt))) {
-    await transaction.objectStore('materials').put({ ...remote, synced: true });
-  }
-  await transaction.done;
+  await runTx((ws) => {
+    const local = ws.materials.get(remote.id);
+    const pending = [...ws.outbox.values()].some((op) => op.entity === 'material' && op.material.id === remote.id);
+    if (!pending && (!local || (local.synced !== false && local.updatedAt <= remote.updatedAt))) {
+      ws.materials.set(remote.id, { ...remote, synced: true });
+      ws.dirty = true;
+    }
+  });
 }
 
 export async function mergeTopicFromCloud(remote: Topic) {
-  const database = await db();
-  const transaction = database.transaction(['topics', 'outbox'], 'readwrite');
-  const local = await transaction.objectStore('topics').get(remote.id);
-  const operations = await transaction.objectStore('outbox').getAll();
-  const pending = operations.some((op) => op.entity === 'topic' && op.topic.id === remote.id);
-  if (!pending && (!local || (local.synced !== false && local.updatedAt <= remote.updatedAt))) {
-    await transaction.objectStore('topics').put({ ...remote, synced: true });
-  }
-  await transaction.done;
+  await runTx((ws) => {
+    const local = ws.topics.get(remote.id);
+    const pending = [...ws.outbox.values()].some((op) => op.entity === 'topic' && op.topic.id === remote.id);
+    if (!pending && (!local || (local.synced !== false && local.updatedAt <= remote.updatedAt))) {
+      ws.topics.set(remote.id, { ...remote, synced: true });
+      ws.dirty = true;
+    }
+  });
 }
 
 export async function mergeTopicMaterialFromCloud(remote: TopicMaterial) {
-  const database = await db();
-  const transaction = database.transaction(['topicMaterials', 'outbox'], 'readwrite');
-  const local = await transaction.objectStore('topicMaterials').get(remote.id);
-  const operations = await transaction.objectStore('outbox').getAll();
-  const pending = operations.some((op) => op.entity === 'topic_material' && op.topicMaterial.id === remote.id);
-  if (!pending && (!local || (local.synced !== false && local.updatedAt <= remote.updatedAt))) {
-    await transaction.objectStore('topicMaterials').put({ ...remote, synced: true });
-  }
-  await transaction.done;
+  await runTx((ws) => {
+    const local = ws.topicMaterials.get(remote.id);
+    const pending = [...ws.outbox.values()].some(
+      (op) => op.entity === 'topic_material' && op.topicMaterial.id === remote.id,
+    );
+    if (!pending && (!local || (local.synced !== false && local.updatedAt <= remote.updatedAt))) {
+      ws.topicMaterials.set(remote.id, { ...remote, synced: true });
+      ws.dirty = true;
+    }
+  });
 }
 
 export async function queuePendingIdeasLocal() {
-  const database = await db();
-  const transaction = database.transaction(['materials', 'topics', 'topicMaterials', 'outbox'], 'readwrite');
-  const [materials, topics, topicMaterials, operations] = await Promise.all([
-    transaction.objectStore('materials').getAll(),
-    transaction.objectStore('topics').getAll(),
-    transaction.objectStore('topicMaterials').getAll(),
-    transaction.objectStore('outbox').getAll(),
-  ]);
-  const now = new Date().toISOString();
-  for (const material of materials) {
-    if (material.synced) continue;
-    if (operations.some((op) => op.entity === 'material' && op.material.id === material.id)) continue;
-    await transaction.objectStore('outbox').put({ operationId: crypto.randomUUID(), entity: 'material', queuedAt: now, material });
-  }
-  for (const topic of topics) {
-    if (topic.synced) continue;
-    if (operations.some((op) => op.entity === 'topic' && op.topic.id === topic.id)) continue;
-    await transaction.objectStore('outbox').put({ operationId: crypto.randomUUID(), entity: 'topic', queuedAt: now, topic });
-  }
-  for (const relation of topicMaterials) {
-    if (relation.synced) continue;
-    if (operations.some((op) => op.entity === 'topic_material' && op.topicMaterial.id === relation.id)) continue;
-    await transaction.objectStore('outbox').put({ operationId: crypto.randomUUID(), entity: 'topic_material', queuedAt: now, topicMaterial: relation });
-  }
-  await transaction.done;
+  await runTx((ws) => {
+    const operations = [...ws.outbox.values()];
+    const now = new Date().toISOString();
+    for (const material of ws.materials.values()) {
+      if (material.synced) continue;
+      if (operations.some((op) => op.entity === 'material' && op.material.id === material.id)) continue;
+      const opId = crypto.randomUUID();
+      ws.outbox.set(opId, { operationId: opId, entity: 'material', queuedAt: now, material });
+      ws.dirty = true;
+    }
+    for (const topic of ws.topics.values()) {
+      if (topic.synced) continue;
+      if (operations.some((op) => op.entity === 'topic' && op.topic.id === topic.id)) continue;
+      const opId = crypto.randomUUID();
+      ws.outbox.set(opId, { operationId: opId, entity: 'topic', queuedAt: now, topic });
+      ws.dirty = true;
+    }
+    for (const relation of ws.topicMaterials.values()) {
+      if (relation.synced) continue;
+      if (operations.some((op) => op.entity === 'topic_material' && op.topicMaterial.id === relation.id)) continue;
+      const opId = crypto.randomUUID();
+      ws.outbox.set(opId, { operationId: opId, entity: 'topic_material', queuedAt: now, topicMaterial: relation });
+      ws.dirty = true;
+    }
+  });
 }
 
 export function unsyncedReferencedAssets(
@@ -272,387 +538,457 @@ export function unsyncedReferencedAssets(
 }
 
 export async function queuePendingAssetsLocal() {
-  const database = await db();
-  const transaction = database.transaction(['drafts', 'publications', 'materials', 'assets', 'outbox'], 'readwrite');
-  const [drafts, publications, materials, assets, operations] = await Promise.all([
-    transaction.objectStore('drafts').getAll(),
-    transaction.objectStore('publications').getAll(),
-    transaction.objectStore('materials').getAll(),
-    transaction.objectStore('assets').getAll(),
-    transaction.objectStore('outbox').getAll(),
-  ]);
-  const pending = unsyncedReferencedAssets({ drafts, publications, materials, assets, outbox: operations });
-  if (!pending.length) {
-    await transaction.done;
-    return;
-  }
-  const now = new Date().toISOString();
-  const draftsById = new Map(drafts.map((draft) => [draft.id, draft]));
-  const queuedDraftIds = new Set(
-    operations
-      .filter((operation): operation is Extract<SyncOperation, { entity: 'draft' }> => operation.entity === 'draft')
-      .map((operation) => operation.draft.id),
-  );
-  for (const asset of pending) {
-    let normalizedAsset = asset;
-    if (!normalizedAsset.draftId && !normalizedAsset.materialId) {
-      const referencingDraft = drafts.find((item) => item.assetIds.includes(normalizedAsset.id))
-        || publications.map((pub) => draftsById.get(pub.draftId)).find((item) => item !== undefined);
-      const referencingMaterial = materials.find((item) => !item.deletedAt && item.assetIds.includes(normalizedAsset.id));
-      if (referencingDraft && (referencingDraft.assetIds.includes(normalizedAsset.id) || publications.some((pub) => pub.draftId === referencingDraft.id && pub.assetIds.includes(normalizedAsset.id)))) {
-        normalizedAsset = { ...normalizedAsset, draftId: referencingDraft.id };
-        await transaction.objectStore('assets').put(normalizedAsset);
-      } else if (referencingMaterial) {
-        normalizedAsset = { ...normalizedAsset, materialId: referencingMaterial.id };
-        await transaction.objectStore('assets').put(normalizedAsset);
-      }
-    }
-    const ownerDraft = normalizedAsset.draftId ? draftsById.get(normalizedAsset.draftId) : undefined;
-    if (ownerDraft && ownerDraft.version === 0 && !queuedDraftIds.has(ownerDraft.id)) {
-      const queuedDraft = { ...ownerDraft, queuedRevision: ownerDraft.localRevision };
-      await transaction.objectStore('drafts').put(queuedDraft);
-      await transaction.objectStore('outbox').put({
-        operationId: crypto.randomUUID(),
-        entity: 'draft',
-        queuedAt: now,
-        baseVersion: ownerDraft.version,
-        draft: queuedDraft,
-      } satisfies SyncOperation);
-      queuedDraftIds.add(ownerDraft.id);
-    }
-    await transaction.objectStore('outbox').put({
-      operationId: crypto.randomUUID(),
-      entity: 'asset',
-      queuedAt: now,
-      asset: normalizedAsset,
-    } satisfies SyncOperation);
-  }
-  await transaction.done;
-}
+  await runTx((ws) => {
+    const drafts = [...ws.drafts.values()];
+    const publications = [...ws.publications.values()];
+    const materials = [...ws.materials.values()];
+    const assets = [...ws.assets.values()];
+    const operations = [...ws.outbox.values()];
+    const pending = unsyncedReferencedAssets({ drafts, publications, materials, assets, outbox: operations });
+    if (!pending.length) return;
 
-export async function reconcileDuplicateMaterialLocal(localId: string, canonicalRemote: Material, sent?: Extract<SyncOperation, { entity: 'material' }>) {
-  const database = await db();
-  const transaction = database.transaction(['materials', 'drafts', 'topicMaterials', 'assets', 'outbox'], 'readwrite');
-  if (sent && JSON.stringify(await transaction.objectStore('outbox').get(sent.operationId)) !== JSON.stringify(sent)) {
-    await transaction.done;
-    return;
-  }
-  const local = await transaction.objectStore('materials').get(localId);
-  if (local?.restored && !local.deletedAt) {
-    // JSONB 返回的字段顺序可能不同，只比较用户可见内容。
-    const content = (m: Material) => JSON.stringify([
-      m.title, m.body, m.url, m.source, m.author, m.category, m.topicTag, m.assetIds, Boolean(m.deletedAt),
-      Object.entries(m.benefit || {}).sort(), Object.entries(m.xResearch || {}).sort(),
-    ]);
-    if (content(local) !== content(canonicalRemote)) {
-      const { restored: _restored, discoverId: _discoverId, ...note } = local;
-      await transaction.objectStore('materials').put({
-        ...note, id: crypto.randomUUID(), title: note.title + '（恢复副本）',
-        body: [note.body, note.url].filter(Boolean).join('\n\n'), url: '', normalizedUrl: '',
-        updatedAt: new Date().toISOString(), synced: false,
+    const now = new Date().toISOString();
+    const draftsById = new Map(drafts.map((draft) => [draft.id, draft]));
+    const queuedDraftIds = new Set(
+      operations
+        .filter((operation): operation is Extract<SyncOperation, { entity: 'draft' }> => operation.entity === 'draft')
+        .map((operation) => operation.draft.id),
+    );
+    for (const asset of pending) {
+      let normalizedAsset = asset;
+      if (!normalizedAsset.draftId && !normalizedAsset.materialId) {
+        const referencingDraft = drafts.find((item) => item.assetIds.includes(normalizedAsset.id))
+          || publications.map((pub) => draftsById.get(pub.draftId)).find((item) => item !== undefined);
+        const referencingMaterial = materials.find((item) => !item.deletedAt && item.assetIds.includes(normalizedAsset.id));
+        if (
+          referencingDraft
+          && (referencingDraft.assetIds.includes(normalizedAsset.id)
+            || publications.some((pub) => pub.draftId === referencingDraft.id && pub.assetIds.includes(normalizedAsset.id)))
+        ) {
+          normalizedAsset = { ...normalizedAsset, draftId: referencingDraft.id };
+          ws.assets.set(normalizedAsset.id, normalizedAsset);
+        } else if (referencingMaterial) {
+          normalizedAsset = { ...normalizedAsset, materialId: referencingMaterial.id };
+          ws.assets.set(normalizedAsset.id, normalizedAsset);
+        }
+      }
+      const ownerDraft = normalizedAsset.draftId ? draftsById.get(normalizedAsset.draftId) : undefined;
+      if (ownerDraft && ownerDraft.version === 0 && !queuedDraftIds.has(ownerDraft.id)) {
+        const queuedDraft = { ...ownerDraft, queuedRevision: ownerDraft.localRevision };
+        ws.drafts.set(queuedDraft.id, queuedDraft);
+        const draftOpId = crypto.randomUUID();
+        ws.outbox.set(draftOpId, {
+          operationId: draftOpId,
+          entity: 'draft',
+          queuedAt: now,
+          baseVersion: ownerDraft.version,
+          draft: queuedDraft,
+        });
+        queuedDraftIds.add(ownerDraft.id);
+      }
+      const assetOpId = crypto.randomUUID();
+      ws.outbox.set(assetOpId, {
+        operationId: assetOpId,
+        entity: 'asset',
+        queuedAt: now,
+        asset: normalizedAsset,
       });
     }
-  }
-  await transaction.objectStore('materials').put({ ...canonicalRemote, synced: true });
-  if (sent) await transaction.objectStore('outbox').delete(sent.operationId);
-  if (localId !== canonicalRemote.id) {
-    await transaction.objectStore('materials').delete(localId);
-    const [drafts, relations, assets, operations] = await Promise.all([
-      transaction.objectStore('drafts').getAll(),
-      transaction.objectStore('topicMaterials').getAll(),
-      transaction.objectStore('assets').getAll(),
-      transaction.objectStore('outbox').getAll(),
-    ]);
-    for (const draft of drafts) {
-      if (!draft.materialIds?.includes(localId)) continue;
-      const remapped = [...new Set(draft.materialIds.map((id) => (id === localId ? canonicalRemote.id : id)))];
-      await transaction.objectStore('drafts').put({ ...draft, materialIds: remapped });
+    ws.dirty = true;
+  });
+}
+
+export async function reconcileDuplicateMaterialLocal(
+  localId: string,
+  canonicalRemote: Material,
+  sent?: Extract<SyncOperation, { entity: 'material' }>,
+) {
+  await runTx((ws) => {
+    if (sent && !sameStructuredPayload(ws.outbox.get(sent.operationId), sent)) {
+      return;
     }
-    for (const asset of assets) {
-      if (asset.materialId !== localId) continue;
-      await transaction.objectStore('assets').put({ ...asset, materialId: canonicalRemote.id });
-    }
-    for (const rel of relations) {
-      if (rel.materialId !== localId) continue;
-      await transaction.objectStore('topicMaterials').delete(rel.id);
-      const targetId = `${rel.topicId}:${canonicalRemote.id}`;
-      const existingTarget = await transaction.objectStore('topicMaterials').get(targetId);
-      if (!existingTarget) {
-        const remappedRel: TopicMaterial = { ...rel, id: targetId, materialId: canonicalRemote.id, synced: false };
-        await transaction.objectStore('topicMaterials').put(remappedRel);
-      }
-    }
-    for (const op of operations) {
-      if (op.entity === 'material' && op.material.id === localId) {
-        await transaction.objectStore('outbox').delete(op.operationId);
-      } else if (op.entity === 'asset' && op.asset.materialId === localId) {
-        await transaction.objectStore('outbox').put({ ...op, asset: { ...op.asset, materialId: canonicalRemote.id } });
-      } else if (op.entity === 'topic_material' && op.topicMaterial.materialId === localId) {
-        const targetId = `${op.topicMaterial.topicId}:${canonicalRemote.id}`;
-        await transaction.objectStore('outbox').put({
-          ...op,
-          topicMaterial: { ...op.topicMaterial, id: targetId, materialId: canonicalRemote.id },
+    const local = ws.materials.get(localId);
+    if (local?.restored && !local.deletedAt) {
+      const content = (m: Material) =>
+        JSON.stringify([
+          m.title,
+          m.body,
+          m.url,
+          m.source,
+          m.author,
+          m.category,
+          m.topicTag,
+          m.assetIds,
+          Boolean(m.deletedAt),
+          Object.entries(m.benefit || {}).sort(),
+          Object.entries(m.xResearch || {}).sort(),
+        ]);
+      if (content(local) !== content(canonicalRemote)) {
+        const { restored: _restored, discoverId: _discoverId, ...note } = local;
+        const copyId = crypto.randomUUID();
+        ws.materials.set(copyId, {
+          ...note,
+          id: copyId,
+          title: note.title + '（恢复副本）',
+          body: [note.body, note.url].filter(Boolean).join('\n\n'),
+          url: '',
+          normalizedUrl: '',
+          updatedAt: new Date().toISOString(),
+          synced: false,
         });
-      } else if (op.entity === 'draft' && op.draft.materialIds?.includes(localId)) {
-        const remapped = [...new Set(op.draft.materialIds.map((id) => (id === localId ? canonicalRemote.id : id)))];
-        await transaction.objectStore('outbox').put({ ...op, draft: { ...op.draft, materialIds: remapped } });
       }
     }
-  }
-  await transaction.done;
+    ws.materials.set(canonicalRemote.id, { ...canonicalRemote, synced: true });
+    if (sent) ws.outbox.delete(sent.operationId);
+    if (localId !== canonicalRemote.id) {
+      ws.materials.delete(localId);
+      for (const draft of [...ws.drafts.values()]) {
+        if (!draft.materialIds?.includes(localId)) continue;
+        const remapped = [...new Set(draft.materialIds.map((id) => (id === localId ? canonicalRemote.id : id)))];
+        ws.drafts.set(draft.id, { ...draft, materialIds: remapped });
+      }
+      for (const asset of [...ws.assets.values()]) {
+        if (asset.materialId !== localId) continue;
+        ws.assets.set(asset.id, { ...asset, materialId: canonicalRemote.id });
+      }
+      for (const rel of [...ws.topicMaterials.values()]) {
+        if (rel.materialId !== localId) continue;
+        ws.topicMaterials.delete(rel.id);
+        const targetId = `${rel.topicId}:${canonicalRemote.id}`;
+        if (!ws.topicMaterials.has(targetId)) {
+          ws.topicMaterials.set(targetId, { ...rel, id: targetId, materialId: canonicalRemote.id, synced: false });
+        }
+      }
+      for (const op of [...ws.outbox.values()]) {
+        if (op.entity === 'material' && op.material.id === localId) {
+          ws.outbox.delete(op.operationId);
+        } else if (op.entity === 'asset' && op.asset.materialId === localId) {
+          ws.outbox.set(op.operationId, { ...op, asset: { ...op.asset, materialId: canonicalRemote.id } });
+        } else if (op.entity === 'topic_material' && op.topicMaterial.materialId === localId) {
+          const targetId = `${op.topicMaterial.topicId}:${canonicalRemote.id}`;
+          ws.outbox.set(op.operationId, {
+            ...op,
+            topicMaterial: { ...op.topicMaterial, id: targetId, materialId: canonicalRemote.id },
+          });
+        } else if (op.entity === 'draft' && op.draft.materialIds?.includes(localId)) {
+          const remapped = [...new Set(op.draft.materialIds.map((id) => (id === localId ? canonicalRemote.id : id)))];
+          ws.outbox.set(op.operationId, { ...op, draft: { ...op.draft, materialIds: remapped } });
+        }
+      }
+    }
+    ws.dirty = true;
+  });
 }
 
 export async function queueDraftLocal(draftId: string) {
-  const database = await db();
-  const transaction = database.transaction(['drafts', 'assets', 'outbox'], 'readwrite');
-  const draft = await transaction.objectStore('drafts').get(draftId);
-  if (!draft || draft.queuedRevision >= draft.localRevision) {
-    await transaction.done;
-    return;
-  }
-  const queued = { ...draft, queuedRevision: draft.localRevision };
-  const now = new Date().toISOString();
-  await transaction.objectStore('drafts').put(queued);
-  await transaction.objectStore('outbox').put({
-    operationId: crypto.randomUUID(), entity: 'draft', queuedAt: now,
-    baseVersion: draft.version, draft: queued,
-  } satisfies SyncOperation);
-  const assets = await transaction.objectStore('assets').getAll();
-  const operations = await transaction.objectStore('outbox').getAll();
-  for (const asset of assets.filter((item) => draft.assetIds.includes(item.id) && !item.synced)) {
-    if (operations.some((item) => item.entity === 'asset' && item.asset.id === asset.id)) continue;
-    await transaction.objectStore('outbox').put({
-      operationId: crypto.randomUUID(), entity: 'asset', queuedAt: now, asset,
-    } satisfies SyncOperation);
-  }
-  await transaction.done;
+  await runTx((ws) => {
+    const draft = ws.drafts.get(draftId);
+    if (!draft || draft.queuedRevision >= draft.localRevision) return;
+    const queued = { ...draft, queuedRevision: draft.localRevision };
+    const now = new Date().toISOString();
+    ws.drafts.set(queued.id, queued);
+    const draftOpId = crypto.randomUUID();
+    ws.outbox.set(draftOpId, {
+      operationId: draftOpId,
+      entity: 'draft',
+      queuedAt: now,
+      baseVersion: draft.version,
+      draft: queued,
+    });
+    const operations = [...ws.outbox.values()];
+    for (const asset of [...ws.assets.values()].filter((item) => draft.assetIds.includes(item.id) && !item.synced)) {
+      if (operations.some((item) => item.entity === 'asset' && item.asset.id === asset.id)) continue;
+      const assetOpId = crypto.randomUUID();
+      ws.outbox.set(assetOpId, {
+        operationId: assetOpId,
+        entity: 'asset',
+        queuedAt: now,
+        asset,
+      });
+    }
+    ws.dirty = true;
+  });
 }
 
 export async function discardDraftOperations(draftId: string) {
-  const database = await db();
-  const transaction = database.transaction('outbox', 'readwrite');
-  const operations = await transaction.store.getAll();
-  await Promise.all(operations
-    .filter((operation) => operation.entity === 'draft' && operation.draft.id === draftId)
-    .map((operation) => transaction.store.delete(operation.operationId)));
-  await transaction.done;
+  await runTx((ws) => {
+    for (const op of [...ws.outbox.values()]) {
+      if (op.entity === 'draft' && op.draft.id === draftId) {
+        ws.outbox.delete(op.operationId);
+        ws.dirty = true;
+      }
+    }
+  });
 }
 
 export async function updatePublicationLocal(publication: Publication, operation?: SyncOperation) {
-  const database = await db();
-  const transaction = database.transaction(['publications', 'outbox'], 'readwrite');
-  const store = transaction.objectStore('publications');
-  const existing = await store.index('byIntent').get(publication.intentId);
-  const targetPostId = postIdFromUrl(publication.postUrl);
-  const related = (item: Publication) => item.draftId === publication.draftId || item.intentId === publication.intentId || Boolean(targetPostId && postIdFromUrl(item.postUrl) === targetPostId);
-  if (!operation && publication.synced) {
-    const records = await store.getAll();
-    const operations = await transaction.objectStore('outbox').getAll();
-    const pending = operations.some((item) => item.entity === 'publication' && related(item.publication));
-    if (pending || records.some((item) => related(item) && !item.synced)) {
-      await transaction.done;
-      return;
+  await runTx((ws) => {
+    const existing = [...ws.publications.values()].find((item) => item.intentId === publication.intentId);
+    const targetPostId = postIdFromUrl(publication.postUrl);
+    const related = (item: Publication) =>
+      item.draftId === publication.draftId
+      || item.intentId === publication.intentId
+      || Boolean(targetPostId && postIdFromUrl(item.postUrl) === targetPostId);
+
+    if (!operation && publication.synced) {
+      const records = [...ws.publications.values()];
+      const pending = [...ws.outbox.values()].some((item) => item.entity === 'publication' && related(item.publication));
+      if (pending || records.some((item) => related(item) && !item.synced)) return;
+      for (const rec of records) {
+        if (rec.id !== publication.id && related(rec)) ws.publications.delete(rec.id);
+      }
     }
-    await Promise.all(records.filter((item) => item.id !== publication.id && related(item)).map((item) => store.delete(item.id)));
-  }
-  if (existing && existing.id !== publication.id) await store.delete(existing.id);
-  await store.put(publication);
-  if (operation && operation.entity === 'publication') {
-    const operations = await transaction.objectStore('outbox').getAll();
-    const pending = operations.filter((item): item is Extract<SyncOperation, { entity: 'publication' }> => item.entity === 'publication' && related(item.publication));
-    const retained = pending[0];
-    await transaction.objectStore('outbox').put({
-      ...operation,
-      operationId: retained?.operationId || operation.operationId,
-      queuedAt: retained?.queuedAt || operation.queuedAt,
-      publication,
-    });
-    await Promise.all(pending.slice(1).map((item) => transaction.objectStore('outbox').delete(item.operationId)));
-  }
-  await transaction.done;
+    if (existing && existing.id !== publication.id) ws.publications.delete(existing.id);
+    ws.publications.set(publication.id, publication);
+
+    if (operation && operation.entity === 'publication') {
+      const pending = [...ws.outbox.values()].filter(
+        (item): item is Extract<SyncOperation, { entity: 'publication' }> =>
+          item.entity === 'publication' && related(item.publication),
+      );
+      const retained = pending[0];
+      const opId = retained?.operationId || operation.operationId;
+      ws.outbox.set(opId, {
+        ...operation,
+        operationId: opId,
+        queuedAt: retained?.queuedAt || operation.queuedAt,
+        publication,
+      });
+      for (const dup of pending.slice(1)) ws.outbox.delete(dup.operationId);
+    }
+    ws.dirty = true;
+  });
 }
 
-export async function acknowledgePublication(operation: Extract<SyncOperation, { entity: 'publication' }>, remote: Publication) {
-  const database = await db();
-  const transaction = database.transaction(['publications', 'outbox'], 'readwrite');
-  const publications = transaction.objectStore('publications');
-  const records = await publications.getAll();
-  const remotePostId = postIdFromUrl(remote.postUrl);
-  const opPostId = postIdFromUrl(operation.publication.postUrl);
-  const related = (item: Publication) => {
-    const itemPostId = postIdFromUrl(item.postUrl);
-    return item.draftId === remote.draftId
-      || item.intentId === operation.publication.intentId
-      || item.intentId === remote.intentId
-      || Boolean(itemPostId && (itemPostId === remotePostId || itemPostId === opPostId));
-  };
-  const existing = records.find((item) => item.intentId === operation.publication.intentId)
-    || records.find((item) => item.intentId === remote.intentId)
-    || records.find((item) => item.draftId === remote.draftId)
-    || (remotePostId ? records.find((item) => postIdFromUrl(item.postUrl) === remotePostId) : undefined)
-    || (opPostId ? records.find((item) => postIdFromUrl(item.postUrl) === opPostId) : undefined);
-  const operations = await transaction.objectStore('outbox').getAll();
-  const pending = operations.filter((item): item is Extract<SyncOperation, { entity: 'publication' }> => item.entity === 'publication' && related(item.publication));
-  await Promise.all(pending.map((item) => transaction.objectStore('outbox').delete(item.operationId)));
-  await Promise.all(records.filter((item) => item.id !== remote.id && related(item)).map((item) => publications.delete(item.id)));
-  if (existing && existing.postUrl !== operation.publication.postUrl && existing.postUrl !== remote.postUrl && !samePostUrl(existing.postUrl, remote.postUrl)) {
-    const latest = { ...remote, postUrl: existing.postUrl, synced: false };
-    await publications.put(latest);
-    await transaction.objectStore('outbox').put({
-      operationId: crypto.randomUUID(), entity: 'publication', queuedAt: new Date().toISOString(), publication: latest,
-    });
-  } else {
-    await publications.put({ ...remote, synced: true });
-  }
-  await transaction.done;
+export async function acknowledgePublication(
+  operation: Extract<SyncOperation, { entity: 'publication' }>,
+  remote: Publication,
+) {
+  await runTx((ws) => {
+    const records = [...ws.publications.values()];
+    const remotePostId = postIdFromUrl(remote.postUrl);
+    const opPostId = postIdFromUrl(operation.publication.postUrl);
+    const related = (item: Publication) => {
+      const itemPostId = postIdFromUrl(item.postUrl);
+      return (
+        item.draftId === remote.draftId
+        || item.intentId === operation.publication.intentId
+        || item.intentId === remote.intentId
+        || Boolean(itemPostId && (itemPostId === remotePostId || itemPostId === opPostId))
+      );
+    };
+    const existing =
+      records.find((item) => item.intentId === operation.publication.intentId)
+      || records.find((item) => item.intentId === remote.intentId)
+      || records.find((item) => item.draftId === remote.draftId)
+      || (remotePostId ? records.find((item) => postIdFromUrl(item.postUrl) === remotePostId) : undefined)
+      || (opPostId ? records.find((item) => postIdFromUrl(item.postUrl) === opPostId) : undefined);
+
+    for (const op of [...ws.outbox.values()]) {
+      if (op.entity === 'publication' && related(op.publication)) ws.outbox.delete(op.operationId);
+    }
+    for (const rec of records) {
+      if (rec.id !== remote.id && related(rec)) ws.publications.delete(rec.id);
+    }
+
+    if (
+      existing
+      && existing.postUrl !== operation.publication.postUrl
+      && existing.postUrl !== remote.postUrl
+      && !samePostUrl(existing.postUrl, remote.postUrl)
+    ) {
+      const latest = { ...remote, postUrl: existing.postUrl, synced: false };
+      ws.publications.set(latest.id, latest);
+      const opId = crypto.randomUUID();
+      ws.outbox.set(opId, {
+        operationId: opId,
+        entity: 'publication',
+        queuedAt: new Date().toISOString(),
+        publication: latest,
+      });
+    } else {
+      ws.publications.set(remote.id, { ...remote, synced: true });
+    }
+    ws.dirty = true;
+  });
 }
 
 export async function savePublicationLocal(publication: Publication, operation?: SyncOperation) {
-  const database = await db();
-  const transaction = database.transaction(['publications', 'outbox'], 'readwrite');
-  const store = transaction.objectStore('publications');
-  const records = await store.getAll();
-  const postId = postIdFromUrl(publication.postUrl);
-  const existing = records.find((item) => item.intentId === publication.intentId)
-    || records.find((item) => item.draftId === publication.draftId)
-    || (postId ? records.find((item) => postIdFromUrl(item.postUrl) === postId) : undefined);
-  const saved = existing || publication;
-  if (!existing) await store.put(publication);
-  if (operation?.entity === 'publication' && !saved.synced) {
-    const operations = await transaction.objectStore('outbox').getAll();
-    const savedPostId = postIdFromUrl(saved.postUrl);
-    const duplicate = operations.some((item) => item.entity === 'publication' && (
-      item.publication.intentId === saved.intentId
-      || item.publication.draftId === saved.draftId
-      || Boolean(savedPostId && postIdFromUrl(item.publication.postUrl) === savedPostId)
-    ));
-    if (!duplicate) await transaction.objectStore('outbox').put({ ...operation, publication: saved });
-  }
-  await transaction.done;
-  return saved;
+  return runTx((ws) => {
+    const records = [...ws.publications.values()];
+    const postId = postIdFromUrl(publication.postUrl);
+    const existing =
+      records.find((item) => item.intentId === publication.intentId)
+      || records.find((item) => item.draftId === publication.draftId)
+      || (postId ? records.find((item) => postIdFromUrl(item.postUrl) === postId) : undefined);
+    const saved = existing || publication;
+    if (!existing) {
+      ws.publications.set(publication.id, publication);
+      ws.dirty = true;
+    }
+    if (operation?.entity === 'publication' && !saved.synced) {
+      const savedPostId = postIdFromUrl(saved.postUrl);
+      const duplicate = [...ws.outbox.values()].some(
+        (item) =>
+          item.entity === 'publication'
+          && (item.publication.intentId === saved.intentId
+            || item.publication.draftId === saved.draftId
+            || Boolean(savedPostId && postIdFromUrl(item.publication.postUrl) === savedPostId)),
+      );
+      if (!duplicate) {
+        ws.outbox.set(operation.operationId, { ...operation, publication: saved });
+        ws.dirty = true;
+      }
+    }
+    return saved;
+  });
 }
 
 export async function getOutboxOperation(operationId: string) {
-  const database = await db();
-  return database.get('outbox', operationId);
+  return runTx((ws) => ws.outbox.get(operationId));
 }
 
 export async function removeOutbox(operationOrId: string | Extract<SyncOperation, { entity: 'draft' }>) {
-  const database = await db();
-  const operationId = typeof operationOrId === 'string' ? operationOrId : operationOrId.operationId;
-  const transaction = database.transaction(['drafts', 'assets', 'publications', 'outbox', 'conflicts'], 'readwrite');
-  const operation = typeof operationOrId === 'string' ? await transaction.objectStore('outbox').get(operationId) : operationOrId;
-  if (operation) {
+  await runTx((ws) => {
+    const operationId = typeof operationOrId === 'string' ? operationOrId : operationOrId.operationId;
+    const operation = typeof operationOrId === 'string' ? ws.outbox.get(operationId) : operationOrId;
+    if (!operation) return;
     if (operation.entity === 'draft') {
-      const draft = await transaction.objectStore('drafts').get(operation.draft.id);
+      const draft = ws.drafts.get(operation.draft.id);
       if (draft) {
-        await transaction.objectStore('drafts').put({ ...draft, version: Math.max(draft.version, operation.draft.version) });
+        ws.drafts.set(draft.id, { ...draft, version: Math.max(draft.version, operation.draft.version) });
       }
-      const pending = await transaction.objectStore('outbox').getAll();
-      await Promise.all(pending
-        .filter((item): item is Extract<SyncOperation, { entity: 'draft' }> => item.entity === 'draft' && item.draft.id === operation.draft.id && item.baseVersion === operation.baseVersion && item.operationId !== operationId)
-        .map((item) => transaction.objectStore('outbox').put({
-          ...item,
-          baseVersion: operation.draft.version,
-          draft: { ...item.draft, version: operation.draft.version },
-        })));
+      for (const item of [...ws.outbox.values()]) {
+        if (
+          item.entity === 'draft'
+          && item.draft.id === operation.draft.id
+          && item.baseVersion === operation.baseVersion
+          && item.operationId !== operationId
+        ) {
+          ws.outbox.set(item.operationId, {
+            ...item,
+            baseVersion: operation.draft.version,
+            draft: { ...item.draft, version: operation.draft.version },
+          });
+        }
+      }
     }
-    await transaction.objectStore('outbox').delete(operationId);
-  }
-  await transaction.done;
+    ws.outbox.delete(operationId);
+    ws.dirty = true;
+  });
 }
 
 export async function saveConflict(conflict: DraftConflict) {
-  const database = await db();
-  const transaction = database.transaction(['conflicts', 'outbox'], 'readwrite');
-  await transaction.objectStore('conflicts').put(conflict);
-  await transaction.objectStore('outbox').delete(conflict.local.operationId);
-  await transaction.done;
+  await runTx((ws) => {
+    ws.conflicts.set(conflict.id, conflict);
+    ws.outbox.delete(conflict.local.operationId);
+    ws.dirty = true;
+  });
 }
 
 export async function resolveConflictLocal(conflictId: string) {
-  const database = await db();
-  await database.delete('conflicts', conflictId);
+  await runTx((ws) => {
+    if (ws.conflicts.delete(conflictId)) ws.dirty = true;
+  });
 }
 
 export async function replaceFromCloud(draft: Draft) {
-  const database = await db();
-  const transaction = database.transaction(['drafts', 'outbox'], 'readwrite');
-  await transaction.objectStore('drafts').put(draft);
-  const operations = await transaction.objectStore('outbox').getAll();
-  await Promise.all(operations
-    .filter((operation) => operation.entity === 'draft' && operation.draft.id === draft.id)
-    .map((operation) => transaction.objectStore('outbox').delete(operation.operationId)));
-  await transaction.done;
+  await runTx((ws) => {
+    ws.drafts.set(draft.id, draft);
+    for (const op of [...ws.outbox.values()]) {
+      if (op.entity === 'draft' && op.draft.id === draft.id) ws.outbox.delete(op.operationId);
+    }
+    ws.dirty = true;
+  });
 }
 
 export async function mergeDraftFromCloud(remote: Draft): Promise<boolean> {
-  const database = await db();
-  const transaction = database.transaction(['drafts', 'outbox', 'conflicts'], 'readwrite');
-  const local = await transaction.objectStore('drafts').get(remote.id);
-  if (local && local.version >= remote.version) {
-    await transaction.done;
+  return runTx((ws) => {
+    const local = ws.drafts.get(remote.id);
+    if (local && local.version >= remote.version) return false;
+    const pending = [...ws.outbox.values()].some((op) => op.entity === 'draft' && op.draft.id === remote.id);
+    const conflict = [...ws.conflicts.values()].some((item) => item.draftId === remote.id);
+    if (!pending && !conflict && (!local || local.queuedRevision >= local.localRevision)) {
+      ws.drafts.set(remote.id, remote);
+      ws.dirty = true;
+      return true;
+    }
     return false;
-  }
-  const operations = await transaction.objectStore('outbox').getAll();
-  const pending = operations.some((operation) => operation.entity === 'draft' && operation.draft.id === remote.id);
-  const conflict = await transaction.objectStore('conflicts').index('byDraft').get(remote.id);
-  let merged = false;
-  if (!pending && !conflict && (!local || local.queuedRevision >= local.localRevision)) {
-    await transaction.objectStore('drafts').put(remote);
-    merged = true;
-  }
-  await transaction.done;
-  return merged;
+  });
 }
 
 export async function deleteAssetLocal(id: string) {
-  const database = await db();
-  const transaction = database.transaction(['assets', 'outbox'], 'readwrite');
-  await transaction.objectStore('assets').delete(id);
-  const operations = await transaction.objectStore('outbox').getAll();
-  await Promise.all(operations
-    .filter((operation) => operation.entity === 'asset' && operation.asset.id === id)
-    .map((operation) => transaction.objectStore('outbox').delete(operation.operationId)));
-  await transaction.done;
+  await runTx((ws) => {
+    if (ws.assets.delete(id)) {
+      ws.assetFileNames.delete(id);
+      ws.addedAssets.delete(id);
+      ws.deletedAssetIds.add(id);
+      ws.dirty = true;
+    }
+    for (const op of [...ws.outbox.values()]) {
+      if (op.entity === 'asset' && op.asset.id === id) {
+        ws.outbox.delete(op.operationId);
+        ws.dirty = true;
+      }
+    }
+  });
 }
 
 export async function changeEntries(edit: (entries: Entries) => Entries): Promise<Entries> {
-  const transaction = (await db()).transaction('meta', 'readwrite');
-  const row = await transaction.store.get(entryStore);
-  const entries = edit(JSON.parse(row?.value || '{}') as Entries);
-  await transaction.store.put({ key: entryStore, value: JSON.stringify(entries) });
-  await transaction.done;
-  return entries;
+  return runTx((ws) => {
+    const raw = ws.meta.get(entryStore);
+    const entries = edit(JSON.parse(raw || '{}') as Entries);
+    ws.meta.set(entryStore, JSON.stringify(entries));
+    ws.dirty = true;
+    return entries;
+  });
 }
 
 export async function setMeta(key: string, value: string) {
-  const database = await db();
-  await database.put('meta', { key, value });
+  await runTx((ws) => {
+    ws.meta.set(key, value);
+    ws.dirty = true;
+  });
 }
 
 export async function getMeta(key: string) {
-  const database = await db();
-  return (await database.get('meta', key))?.value;
+  return runTx((ws) => ws.meta.get(key));
 }
 
 export async function deleteMeta(key: string) {
-  const database = await db();
-  await database.delete('meta', key);
+  await runTx((ws) => {
+    if (ws.meta.delete(key)) ws.dirty = true;
+  });
+}
+
+export async function flushLocalWrites() {
+  await withClientLock(async () => {
+    await activeStore().flush?.();
+  });
 }
 
 export async function clearWorkspace(expectedEntries?: Entries) {
-  const database = await db();
-  const stores = ['drafts', 'assets', 'publications', 'materials', 'topics', 'topicMaterials', 'outbox', 'conflicts', 'meta'] as const;
-  const transaction = database.transaction(stores, 'readwrite');
-  if (expectedEntries) {
-    const row = await transaction.objectStore('meta').get(entryStore);
-    if ((row?.value || '{}') !== JSON.stringify(expectedEntries)) {
-      await transaction.done;
-      return false;
+  return runTx((ws) => {
+    if (expectedEntries) {
+      const raw = ws.meta.get(entryStore);
+      if ((raw || '{}') !== JSON.stringify(expectedEntries)) {
+        return false;
+      }
     }
-  }
-  await Promise.all(stores.map((store) => transaction.objectStore(store).clear()));
-  await transaction.done;
-  return true;
+    ws.drafts.clear();
+    ws.assets.clear();
+    ws.assetFileNames.clear();
+    ws.addedAssets.clear();
+    ws.deletedAssetIds.clear();
+    ws.publications.clear();
+    ws.materials.clear();
+    ws.topics.clear();
+    ws.topicMaterials.clear();
+    ws.outbox.clear();
+    ws.conflicts.clear();
+    ws.meta.clear();
+    ws.cleared = true;
+    ws.dirty = true;
+    return true;
+  });
 }

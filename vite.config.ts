@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join, posix, relative } from 'node:path';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { join, posix, relative, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import { createLocalFileStore, type CommitPayload } from './server/localFileStore.ts';
 
 function walkFiles(dir: string): string[] {
   const results: string[] = [];
@@ -13,6 +15,155 @@ function walkFiles(dir: string): string[] {
     else results.push(full);
   }
   return results;
+}
+
+function isLocalhostHeader(value: string | undefined) {
+  if (!value) return true;
+  return /^(?:http:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(value.trim());
+}
+
+function isSafePublicRssUrl(raw: string): URL | null {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost'
+      || host.endsWith('.local')
+      || host === '[::1]'
+      || /^127\./.test(host)
+      || /^10\./.test(host)
+      || /^192\.168\./.test(host)
+      || /^169\.254\./.test(host)
+      || /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+      || /^0\./.test(host)
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function readRequestBody(req: IncomingMessage, maxBytes = 60 * 1024 * 1024): Promise<string> {
+  return new Promise((resolveBody, rejectBody) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    req.on('data', (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        rejectBody(new Error('Payload too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolveBody(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', rejectBody);
+  });
+}
+
+function localProjectDataPlugin(): Plugin {
+  const store = createLocalFileStore(resolve(process.cwd(), 'data'));
+
+  const attachMiddleware = (middlewares: {
+    use: (fn: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void;
+  }) => {
+    middlewares.use((req, res, next) => {
+      const rawUrl = req.url || '';
+      if (!rawUrl.startsWith('/__xbatch_fs') && !rawUrl.startsWith('/__xbatch_rss')) {
+        next();
+        return;
+      }
+
+      if (
+        req.headers['x-xbatch-local'] !== '1'
+        || !isLocalhostHeader(req.headers.host)
+        || !isLocalhostHeader(req.headers.origin)
+      ) {
+        res.statusCode = 403;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ error: 'Local project access only' }));
+        return;
+      }
+
+      void (async () => {
+        const parsedUrl = new URL(rawUrl, 'http://127.0.0.1');
+
+        if (parsedUrl.pathname === '/__xbatch_rss' && req.method === 'GET') {
+          const target = isSafePublicRssUrl(parsedUrl.searchParams.get('url') || '');
+          if (!target) {
+            res.statusCode = 400;
+            res.end('Invalid public HTTPS RSS URL');
+            return;
+          }
+          const upstream = await fetch(target.href, {
+            redirect: 'follow',
+            signal: AbortSignal.timeout(8000),
+            headers: { Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml' },
+          });
+          res.statusCode = upstream.status;
+          res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(await upstream.text());
+          return;
+        }
+
+        if (parsedUrl.pathname === '/__xbatch_fs/state' && req.method === 'GET') {
+          const state = await store.readState();
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(JSON.stringify(state));
+          return;
+        }
+
+        if (parsedUrl.pathname.startsWith('/__xbatch_fs/asset/') && req.method === 'GET') {
+          const id = decodeURIComponent(parsedUrl.pathname.slice('/__xbatch_fs/asset/'.length));
+          const asset = await store.readAsset(id);
+          if (!asset) {
+            res.statusCode = 404;
+            res.end('Asset not found');
+            return;
+          }
+          res.statusCode = 200;
+          res.setHeader('Content-Type', asset.mimeType);
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(Buffer.from(asset.bytes));
+          return;
+        }
+
+        if (parsedUrl.pathname === '/__xbatch_fs/commit' && req.method === 'POST') {
+          const bodyText = await readRequestBody(req);
+          const payload = JSON.parse(bodyText) as CommitPayload;
+          const result = await store.commit(payload);
+          res.statusCode = result.ok ? 200 : 409;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store');
+          res.end(JSON.stringify(result));
+          return;
+        }
+
+        res.statusCode = 404;
+        res.end('Not found');
+      })().catch((err: unknown) => {
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ error: err instanceof Error ? err.message : 'Local store failure' }));
+      });
+    });
+  };
+
+  return {
+    name: 'x-batch-local-project-data',
+    configureServer(server) {
+      attachMiddleware(server.middlewares);
+    },
+    configurePreviewServer(server) {
+      attachMiddleware(server.middlewares);
+    },
+  };
 }
 
 function serviceWorkerPrecache(): Plugin {
@@ -45,7 +196,7 @@ function serviceWorkerPrecache(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), serviceWorkerPrecache()],
+  plugins: [react(), localProjectDataPlugin(), serviceWorkerPrecache()],
   build: {
     rollupOptions: {
       output: {
@@ -55,7 +206,8 @@ export default defineConfig({
       },
     },
   },
-  server: { port: 5173 },
+  server: { host: 'localhost', port: 5173, strictPort: true },
+  preview: { host: 'localhost', port: 4187, strictPort: true },
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],

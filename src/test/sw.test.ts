@@ -90,11 +90,15 @@ describe('Service Worker 缓存边界', () => {
     await expect(cached.text()).resolves.toBe('app');
   });
 
-  it('跨源云端请求和同源写请求不进入缓存策略', () => {
+  it('跨源云端请求、本地项目文件接口和同源写请求不进入缓存策略', () => {
     const worker = createWorker();
     const remote = worker.dispatch({ ...request(), url: 'https://project.supabase.co/rest/v1/drafts' });
+    const localFs = worker.dispatch({ ...request(), url: 'https://workbench.example/__xbatch_fs/state' });
+    const localRss = worker.dispatch({ ...request(), url: 'https://workbench.example/__xbatch_rss?url=https%3A%2F%2Fopenai.com%2Fnews%2Frss.xml' });
     const write = worker.dispatch({ ...request(), method: 'POST' });
     expect(remote.event.respondWith).not.toHaveBeenCalled();
+    expect(localFs.event.respondWith).not.toHaveBeenCalled();
+    expect(localRss.event.respondWith).not.toHaveBeenCalled();
     expect(write.event.respondWith).not.toHaveBeenCalled();
     expect(worker.fetchMock).not.toHaveBeenCalled();
   });

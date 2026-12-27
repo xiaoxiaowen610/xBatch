@@ -1,0 +1,227 @@
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { buildAssetFileName, createLocalFileStore } from '../../server/localFileStore';
+import {
+  clearWorkspace,
+  deleteAssetLocal,
+  loadIdeasWorkspace,
+  loadWorkspace,
+  saveDraftLocal,
+  saveMaterialLocal,
+  savePublicationLocal,
+  saveTopicLocal,
+} from './db';
+import type { Asset, Draft, Material, Publication, Topic } from '../types';
+
+describe('项目内 data/ 本地文件存储引擎（无 IndexedDB）', () => {
+  let tempDir = '';
+  let previousStore: typeof globalThis.__XBATCH_TEST_STORE__;
+
+  beforeEach(() => {
+    previousStore = globalThis.__XBATCH_TEST_STORE__;
+    tempDir = mkdtempSync(join(tmpdir(), 'xbatch-fs-suite-'));
+    globalThis.__XBATCH_TEST_STORE__ = createLocalFileStore(tempDir);
+  });
+
+  afterEach(async () => {
+    await clearWorkspace();
+    globalThis.__XBATCH_TEST_STORE__ = previousStore;
+    if (tempDir) rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('保存草稿、灵感、选题、发布快照与配图时，直接写入项目 data/ 目录下的真实 JSON、Markdown 与图片文件', async () => {
+    const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]);
+    const asset: Asset = {
+      id: 'asset-local-1',
+      draftId: 'draft-local-1',
+      name: '架构示意图.png',
+      mimeType: 'image/png',
+      createdAt: '2026-12-27T07:00:00.000Z',
+      synced: false,
+      blob: new Blob([pngBytes], { type: 'image/png' }),
+    };
+
+    const draft: Draft = {
+      id: 'draft-local-1',
+      title: '本地文件工作台实测',
+      body: '所有稿件直接落盘到项目 data 目录，不再存浏览器 IndexedDB。',
+      topic: 'AI 编程',
+      kind: 'long',
+      status: 'ready',
+      createdAt: '2026-12-27T07:00:00.000Z',
+      updatedAt: '2026-12-27T07:05:00.000Z',
+      assetIds: [asset.id],
+      version: 0,
+      localRevision: 1,
+      queuedRevision: 0,
+    };
+
+    const topic: Topic = {
+      id: 'topic-local-1',
+      title: '本地优先创作流',
+      summary: '无需后端与 OAuth 的最快闭环',
+      createdAt: '2026-12-27T07:00:00.000Z',
+      updatedAt: '2026-12-27T07:02:00.000Z',
+    };
+
+    const material: Material = {
+      id: 'mat-local-1',
+      title: 'OpenAI RSS 官方订阅地址',
+      body: '可以直接在发现页通过 RSS 自动拉取更新。',
+      url: 'https://openai.com/news/rss.xml',
+      normalizedUrl: 'https://openai.com/news/rss.xml',
+      source: 'RSS',
+      author: 'OpenAI',
+      category: 'link',
+      topicTag: 'AI 编程',
+      assetIds: [],
+      createdAt: '2026-12-27T07:01:00.000Z',
+      updatedAt: '2026-12-27T07:03:00.000Z',
+    };
+
+    const publication: Publication = {
+      id: 'pub-local-1',
+      intentId: 'intent-local-1',
+      draftId: draft.id,
+      draftVersion: draft.version,
+      title: draft.title,
+      body: draft.body,
+      topic: draft.topic,
+      kind: draft.kind,
+      assetIds: [asset.id],
+      channel: 'x',
+      postUrl: 'https://x.com/demo/status/1900000000000000001',
+      publishedAt: '2026-12-27T07:10:00.000Z',
+      createdAt: '2026-12-27T07:10:00.000Z',
+      synced: false,
+    };
+
+    await saveTopicLocal(topic);
+    await saveMaterialLocal(material);
+    await saveDraftLocal(draft, [asset]);
+    await savePublicationLocal(publication);
+
+    // 1. workspace.json 已原子写入
+    const workspaceJsonPath = join(tempDir, 'workspace.json');
+    expect(existsSync(workspaceJsonPath)).toBe(true);
+    const parsedJson = JSON.parse(readFileSync(workspaceJsonPath, 'utf8'));
+    expect(parsedJson.format).toBe('x-batch-local-files');
+    expect(parsedJson.drafts).toHaveLength(1);
+    expect(parsedJson.assets).toHaveLength(1);
+
+    // 2. 配图原件已写入 data/assets/
+    const expectedAssetFile = buildAssetFileName(asset.id, asset.name, asset.mimeType);
+    const assetDiskPath = join(tempDir, 'assets', expectedAssetFile);
+    expect(existsSync(assetDiskPath)).toBe(true);
+    expect(new Uint8Array(readFileSync(assetDiskPath))).toEqual(pngBytes);
+
+    // 3. 可读草稿 Markdown 已镜像到 data/drafts/*.md
+    const draftMdFiles = readdirSync(join(tempDir, 'drafts')).filter((f) => f.endsWith('.md'));
+    expect(draftMdFiles).toHaveLength(1);
+    const draftMdContent = readFileSync(join(tempDir, 'drafts', draftMdFiles[0]), 'utf8');
+    expect(draftMdContent).toContain('# 本地文件工作台实测');
+    expect(draftMdContent).toContain('所有稿件直接落盘到项目 data 目录');
+    expect(draftMdContent).toContain(`../assets/${expectedAssetFile}`);
+
+    // 4. 已发布快照 Markdown 已镜像到 data/published/*.md
+    const pubMdFiles = readdirSync(join(tempDir, 'published')).filter((f) => f.endsWith('.md'));
+    expect(pubMdFiles).toHaveLength(1);
+    const pubMdContent = readFileSync(join(tempDir, 'published', pubMdFiles[0]), 'utf8');
+    expect(pubMdContent).toContain('https://x.com/demo/status/1900000000000000001');
+
+    // 5. 灵感与选题汇总已输出到 data/ideas.md
+    const ideasMdContent = readFileSync(join(tempDir, 'ideas.md'), 'utf8');
+    expect(ideasMdContent).toContain('本地优先创作流');
+    expect(ideasMdContent).toContain('OpenAI RSS 官方订阅地址');
+
+    // 6. 重新实例化全新的磁盘 store（模拟重启浏览器或换浏览器访问同一项目），完整读回数据与图片二进制
+    globalThis.__XBATCH_TEST_STORE__ = createLocalFileStore(tempDir);
+    const reloaded = await loadWorkspace();
+    const reloadedIdeas = await loadIdeasWorkspace();
+    expect(reloaded.drafts[0]?.title).toBe('本地文件工作台实测');
+    expect(reloaded.publications[0]?.postUrl).toBe('https://x.com/demo/status/1900000000000000001');
+    expect(new Uint8Array(await reloaded.assets[0].blob.arrayBuffer())).toEqual(pngBytes);
+    expect(reloadedIdeas.topics).toHaveLength(1);
+    expect(reloadedIdeas.materials).toHaveLength(1);
+
+    // 7. 删除配图后磁盘原文件同步清理
+    await deleteAssetLocal(asset.id);
+    expect(existsSync(assetDiskPath)).toBe(false);
+  });
+
+  it('乐观 revision 版本校验在旧 revision 提交时返回 conflict，并拒绝路径穿越文件名', async () => {
+    const store = createLocalFileStore(tempDir);
+    const initial = await store.readState();
+    expect(initial.revision).toBe(0);
+
+    const firstCommit = await store.commit({
+      baseRevision: 0,
+      nextState: {
+        drafts: [],
+        assets: [],
+        publications: [],
+        materials: [],
+        topics: [],
+        topicMaterials: [],
+        outbox: [],
+        conflicts: [],
+        meta: { first: 'ok' },
+      },
+      addedAssets: [],
+      deletedAssetIds: [],
+      cleared: false,
+    });
+    expect(firstCommit).toEqual({ ok: true, revision: 1 });
+
+    // Stale baseRevision = 0 is rejected without overwriting revision 1
+    const staleCommit = await store.commit({
+      baseRevision: 0,
+      nextState: {
+        drafts: [],
+        assets: [],
+        publications: [],
+        materials: [],
+        topics: [],
+        topicMaterials: [],
+        outbox: [],
+        conflicts: [],
+        meta: { first: 'stale-overwrite' },
+      },
+      addedAssets: [],
+      deletedAssetIds: [],
+      cleared: false,
+    });
+    expect(staleCommit).toEqual({ ok: false, conflict: true, currentRevision: 1 });
+    expect((await store.readState()).meta.first).toBe('ok');
+
+    // Path traversal filename in addedAssets is rejected
+    await expect(
+      store.commit({
+        baseRevision: 1,
+        nextState: {
+          drafts: [],
+          assets: [],
+          publications: [],
+          materials: [],
+          topics: [],
+          topicMaterials: [],
+          outbox: [],
+          conflicts: [],
+          meta: {},
+        },
+        addedAssets: [
+          {
+            id: 'bad',
+            fileName: '../escape.png',
+            mimeType: 'image/png',
+            dataBase64: Buffer.from('test').toString('base64'),
+          },
+        ],
+        deletedAssetIds: [],
+        cleared: false,
+      }),
+    ).rejects.toThrow('非法本地文件路径');
+  });
+});

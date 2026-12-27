@@ -1,8 +1,15 @@
 import '@testing-library/jest-dom/vitest';
-import 'fake-indexeddb/auto';
 import { cleanup } from '@testing-library/react';
 import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
-import { afterEach, beforeEach, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeEach, vi } from 'vitest';
+import { createLocalFileStore } from '../../server/localFileStore';
+import { flushLocalWrites } from '../lib/db';
+
+const testDataDir = mkdtempSync(join(tmpdir(), 'xbatch-local-files-'));
+globalThis.__XBATCH_TEST_STORE__ = createLocalFileStore(testDataDir);
 
 Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
   configurable: true,
@@ -28,7 +35,13 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  await flushLocalWrites();
   localStorage.clear();
+});
+
+afterAll(async () => {
+  await flushLocalWrites();
+  rmSync(testDataDir, { recursive: true, force: true });
 });
