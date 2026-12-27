@@ -4,10 +4,26 @@ import type { DiscoverCandidate, DiscoverRoute, DiscoverTopicTag, QuotaBucket } 
 import { plainText } from './drafts';
 import { loadGithubFeed } from './githubFeed';
 import { isBenefitExpired, normalizeMaterialUrl } from './materials';
+import { loadHackerNewsRising, loadHuggingFaceTrending } from './risingFeeds';
 import { postKey, type Entries } from './routine';
 import type { Draft, Material, Publication } from '../types';
 
-export type SubscriptionSourceId = 'aihot' | 'github_projects' | 'official_releases' | 'official_rss';
+export type SubscriptionSourceId =
+  | 'aihot'
+  | 'hacker_news'
+  | 'huggingface_trending'
+  | 'github_projects'
+  | 'official_releases'
+  | 'official_rss';
+
+export const ALL_SUBSCRIPTION_SOURCE_IDS: SubscriptionSourceId[] = [
+  'aihot',
+  'hacker_news',
+  'huggingface_trending',
+  'github_projects',
+  'official_releases',
+  'official_rss',
+];
 
 export type IgnoreFeedbackReason = '已写过相近主题' | '缺少实测空间' | '暂不关注该领域';
 
@@ -74,6 +90,7 @@ export interface SubscriptionSettings {
   blockedAuthors: string[];
   dailyLimit: number;
   personalizedOrder: boolean;
+  onlyUnread?: boolean;
   customRssUrls: string[];
   ignoreFeedback: Record<string, { reason: IgnoreFeedbackReason; topicTag: string; createdAt: string }>;
 }
@@ -86,6 +103,7 @@ export function defaultSubscriptionSettings(): SubscriptionSettings {
     blockedAuthors: [],
     dailyLimit: 12,
     personalizedOrder: true,
+    onlyUnread: false,
     customRssUrls: [],
     ignoreFeedback: {},
   };
@@ -95,7 +113,7 @@ export function parseSubscriptionSettings(raw?: string): SubscriptionSettings {
   if (!raw) return defaultSubscriptionSettings();
   try {
     const parsed = JSON.parse(raw) as Partial<SubscriptionSettings>;
-    const validSources = new Set<SubscriptionSourceId>(['aihot', 'github_projects', 'official_releases', 'official_rss']);
+    const validSources = new Set<SubscriptionSourceId>(ALL_SUBSCRIPTION_SOURCE_IDS);
     const dailyLimit = typeof parsed.dailyLimit === 'number' && Number.isSafeInteger(parsed.dailyLimit)
       ? Math.min(24, Math.max(4, parsed.dailyLimit))
       : 12;
@@ -108,6 +126,7 @@ export function parseSubscriptionSettings(raw?: string): SubscriptionSettings {
         : [],
       dailyLimit,
       personalizedOrder: parsed.personalizedOrder !== false,
+      onlyUnread: Boolean(parsed.onlyUnread),
       customRssUrls: Array.isArray(parsed.customRssUrls)
         ? parsed.customRssUrls.filter((u): u is string => typeof u === 'string' && Boolean(safePublicHttpUrl(u)))
         : [],
@@ -332,32 +351,42 @@ export async function loadOfficialRssFeeds(customUrls: string[] = [], now = new 
 
 export interface SignalSampleRecord {
   value: number;
+  rank?: number;
   count: number;
-  unit: '信号' | '星标';
+  unit: '信号' | '星标' | '赞' | '飙升';
+  lastSeenAt?: string;
 }
 
 export function applyMultiSampleGrowth(
   candidates: DiscoverCandidate[],
   history: Map<string, SignalSampleRecord>,
 ): DiscoverCandidate[] {
+  const nowIso = new Date().toISOString();
   return candidates.map((item) => {
     if (item.signalValue === undefined || !item.signalUnit) return item;
-    const key = item.normalizedUrl || item.id;
-    const prev = history.get(key);
+    const key = extractCanonicalEventKey(item);
+    const prev = history.get(key) || (item.normalizedUrl ? history.get(item.normalizedUrl) : undefined);
     if (!prev) {
-      history.set(key, { value: item.signalValue, count: 1, unit: item.signalUnit });
+      history.set(key, { value: item.signalValue, rank: item.rank, count: 1, unit: item.signalUnit, lastSeenAt: nowIso });
       return { ...item, growthLabel: undefined };
     }
     const nextCount = prev.count + 1;
     const delta = item.signalValue - prev.value;
-    history.set(key, { value: item.signalValue, count: nextCount, unit: item.signalUnit });
+    const rankGain = prev.rank && item.rank ? prev.rank - item.rank : 0;
+    history.set(key, { value: item.signalValue, rank: item.rank, count: nextCount, unit: item.signalUnit, lastSeenAt: nowIso });
     // T05-02: Only display growth speed after >= 2 samples!
-    const growthLabel = nextCount >= 2 && delta !== 0
-      ? `较上次${delta > 0 ? `+${delta}` : delta} ${item.signalUnit}`
-      : nextCount >= 2
-        ? `${item.signalUnit}持平`
-        : undefined;
-    return { ...item, growthLabel };
+    let growthLabel: string | undefined;
+    if (nextCount >= 2) {
+      if (rankGain > 0 && delta > 0) growthLabel = `排名 ↑${rankGain} · 较上次+${delta} ${item.signalUnit}`;
+      else if (rankGain > 0) growthLabel = `排名 ↑${rankGain}`;
+      else if (delta !== 0) growthLabel = `较上次${delta > 0 ? `+${delta}` : delta} ${item.signalUnit}`;
+      else growthLabel = `${item.signalUnit}持平`;
+    }
+    const surgeBoost = Math.max(0, rankGain) * 40 + Math.max(0, delta) * 2;
+    const risingScore = item.risingScore !== undefined || surgeBoost > 0
+      ? (item.risingScore ?? 0) + surgeBoost
+      : undefined;
+    return { ...item, growthLabel, ...(risingScore !== undefined ? { risingScore } : {}) };
   });
 }
 
@@ -386,8 +415,10 @@ export function extractCanonicalEventKey(candidate: DiscoverCandidate): string {
 }
 
 const SOURCE_PRIORITY: Record<DiscoverCandidate['source'], number> = {
-  官方: 5,
-  GitHub: 4,
+  官方: 6,
+  GitHub: 5,
+  HuggingFace: 4,
+  HN: 3,
   RSS: 3,
   AIHOT: 2,
   X: 1,
@@ -415,6 +446,11 @@ export function aggregateDiscoverEvents(candidates: DiscoverCandidate[]): Discov
     const primary = sorted[0];
     const rankedMember = members.find((m) => m.rank !== undefined || m.heat !== undefined);
     const growthMember = members.find((m) => m.growthLabel);
+    const velocityMember = members.find((m) => m.velocityLabel);
+    const maxRising = members.reduce<number | undefined>(
+      (best, m) => (m.risingScore === undefined ? best : best === undefined ? m.risingScore : Math.max(best, m.risingScore)),
+      undefined,
+    );
 
     const allChannels = [...new Set(members.flatMap((m) => m.channels))];
     const seenUrls = new Set<string>([primary.normalizedUrl]);
@@ -448,6 +484,8 @@ export function aggregateDiscoverEvents(candidates: DiscoverCandidate[]): Discov
       rank: primary.rank ?? rankedMember?.rank,
       heat: primary.heat ?? rankedMember?.heat,
       growthLabel: primary.growthLabel ?? growthMember?.growthLabel,
+      velocityLabel: primary.velocityLabel ?? velocityMember?.velocityLabel,
+      risingScore: maxRising,
       relatedSources,
       aggregatedCount: members.length,
     });
@@ -471,6 +509,8 @@ export interface PersonalizationContext {
   entries: Entries;
   settings: SubscriptionSettings;
   mutedIds: ReadonlySet<string>;
+  readKeys?: ReadonlySet<string>;
+  seenCounts?: Record<string, number>;
   now?: Date;
 }
 
@@ -546,13 +586,21 @@ export function rankForYouCandidates(
 
   const describeDefaultReason = (cand: DiscoverCandidate) => {
     const parts: string[] = [];
+    if (cand.growthLabel && /(?:↑|\+)/.test(cand.growthLabel)) parts.push(cand.growthLabel);
+    else if (cand.velocityLabel) parts.push(cand.velocityLabel);
     if ((cand.aggregatedCount ?? 1) > 1) parts.push(`已聚合 ${cand.aggregatedCount} 个来源`);
-    if (cand.source === '官方' || cand.source === 'GitHub') parts.push('一手官方/开源线索');
+    if (cand.source === '官方' || cand.source === 'GitHub' || cand.source === 'HuggingFace') parts.push('一手官方/开源线索');
+    else if (cand.source === 'HN') parts.push('HN 飙升讨论');
     else if (cand.rank && cand.rank <= 5) parts.push(`热点榜 #${cand.rank}`);
     if (cand.category === 'benefit' || cand.benefit) parts.push('限时权益待核验');
     else if (cand.dayGroup === '今天') parts.push('今日新鲜动态');
     return parts.join(' · ') || '初始配比精选候选';
   };
+
+  const isSurging = (cand: DiscoverCandidate) => Boolean(cand.growthLabel && /(?:↑|\+)/.test(cand.growthLabel));
+  const seenOf = (cand: DiscoverCandidate) => ctx.seenCounts?.[extractCanonicalEventKey(cand)] ?? 0;
+  const readOf = (cand: DiscoverCandidate) => Boolean(ctx.readKeys?.has(extractCanonicalEventKey(cand)));
+  const hasExposureState = Boolean((ctx.readKeys && ctx.readKeys.size > 0) || (ctx.seenCounts && Object.keys(ctx.seenCounts).length > 0));
 
   const filteredPool = aggregateDiscoverEvents(allCandidates).filter((cand) => {
     if (blocked.has(cand.author.trim().toLowerCase()) || blocked.has(cand.source.trim().toLowerCase())) return false;
@@ -560,6 +608,21 @@ export function rankForYouCandidates(
   });
 
   if (!isPersonalized) {
+    // When exposure/read history exists, sink read & stale already-seen items behind fresh unseen/surging items while preserving cold-start quota determinism
+    const orderedPool = hasExposureState
+      ? [...filteredPool]
+        .map((item, idx) => ({ item, idx }))
+        .sort((a, b) => {
+          const readDiff = Number(readOf(a.item)) - Number(readOf(b.item));
+          if (readDiff !== 0) return readDiff;
+          const seenA = isSurging(a.item) ? 0 : seenOf(a.item);
+          const seenB = isSurging(b.item) ? 0 : seenOf(b.item);
+          if (seenA !== seenB) return seenA - seenB;
+          return a.idx - b.idx;
+        })
+        .map((entry) => entry.item)
+      : filteredPool;
+
     // T09-04: Sample count insufficient or user chose default order -> preserve initial 3+3+2+2+2 quota without backfilling muted/expired
     const usedEvents = new Set<string>();
     const counts: Record<QuotaBucket, number> = {
@@ -570,7 +633,7 @@ export function rankForYouCandidates(
       tutorial_prompt: 0,
     };
     const slots: DiscoverCandidate[] = [];
-    for (const item of filteredPool) {
+    for (const item of orderedPool) {
       if (usedEvents.has(item.eventId)) continue;
       if (counts[item.bucket] >= DEFAULT_QUOTA[item.bucket]) continue;
       if (slots.length >= ctx.settings.dailyLimit) break;
@@ -602,12 +665,25 @@ export function rankForYouCandidates(
       if (topicHasQuestions.has(cand.topicTag)) {
         reasons.push('该领域有待答读者问题');
       }
+      if (isSurging(cand)) {
+        score += 5;
+        reasons.push(cand.growthLabel!);
+      } else if ((cand.risingScore ?? 0) >= 80 && cand.velocityLabel) {
+        score += 3;
+        reasons.push(`热度飙升（${cand.velocityLabel}）`);
+      }
       if ((cand.aggregatedCount ?? 1) > 1) {
         score += 2;
         reasons.push(`同事件聚合 ${cand.aggregatedCount} 源`);
       }
       if (cand.dayGroup === '今天') score += 2;
       else if (cand.dayGroup === '昨天') score += 1;
+
+      if (readOf(cand)) {
+        score -= 18;
+      } else if (!isSurging(cand) && seenOf(cand) > 0) {
+        score -= Math.min(18, seenOf(cand) * 6);
+      }
 
       const shortLower = cand.shortTitle.trim().toLowerCase();
       const alreadyCovered = Boolean(
@@ -655,6 +731,14 @@ export async function fetchSubscriptionSource(
   if (sourceId === 'aihot') {
     const snap = await loadAihot(options.signedIn);
     return { candidates: snap.candidates, fetchedAt: new Date(snap.fetchedAt).toISOString(), warning: snap.warning };
+  }
+  if (sourceId === 'hacker_news') {
+    const candidates = await loadHackerNewsRising(now);
+    return { candidates, fetchedAt: now.toISOString() };
+  }
+  if (sourceId === 'huggingface_trending') {
+    const candidates = await loadHuggingFaceTrending(now);
+    return { candidates, fetchedAt: now.toISOString() };
   }
   if (sourceId === 'github_projects') {
     const candidates = await loadGithubFeed('projects', now);

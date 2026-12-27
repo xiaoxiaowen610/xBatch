@@ -54,6 +54,7 @@ export function classifyCandidate(item: DiscoverCandidate) {
   // AIHOT 的 summary 存的是署名及相关链接，GitHub 项目的描述在星标之后。
   const description = item.source === 'AIHOT' ? (item.excerpt || '').replace(/^(收录自 |相关报道与讨论 · ).*/, '')
     : item.source === 'GitHub' ? (item.excerpt || '').replace(item.summary, '')
+    : item.source === 'HN' ? ''
     : item.summary.endsWith('点击原文核实细节。') ? '' : item.summary;
   let category: DiscoverCategory | null = item.category === 'benefit' || isBenefitTitle(title) ? '福利资源' : null;
   const tags = new Set<string>();

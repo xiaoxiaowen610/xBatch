@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import App from '../App';
 import { buildWorkspaceBackup, validateBackupJson } from '../lib/backup';
 import { clearWorkspace, getMeta, loadIdeasWorkspace, loadWorkspace, saveMaterialLocal, setMeta } from '../lib/db';
-import { SUBSCRIPTION_META_KEY } from '../lib/subscription';
+import { ALL_SUBSCRIPTION_SOURCE_IDS, SUBSCRIPTION_META_KEY } from '../lib/subscription';
 import type { Material } from '../types';
 
 const url = 'https://example.org/tool';
@@ -17,7 +17,7 @@ beforeEach(async () => {
   window.history.replaceState(null, '', '/#ideas');
   await clearWorkspace();
   await setMeta(SUBSCRIPTION_META_KEY, JSON.stringify({
-    pausedSources: ['aihot', 'github_projects', 'official_releases', 'official_rss'],
+    pausedSources: ALL_SUBSCRIPTION_SOURCE_IDS,
   }));
   await saveMaterialLocal(source);
 });

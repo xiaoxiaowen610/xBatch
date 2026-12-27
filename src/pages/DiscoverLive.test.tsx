@@ -10,7 +10,10 @@ it('主动读取后整批替换示例，异常时仍有手工入口和清晰的�
     id: 'demo', title: '来自公开接口的教程', links: { original: 'https://example.com/demo' },
     source: { name: '原作者' }, category: 'tip', publishedAt: new Date().toISOString(),
   };
-  await setMeta(SUBSCRIPTION_META_KEY, JSON.stringify({ pausedSources: ['github_projects', 'official_releases', 'official_rss'] }));
+  await setMeta(
+    SUBSCRIPTION_META_KEY,
+    JSON.stringify({ pausedSources: ['hacker_news', 'huggingface_trending', 'github_projects', 'official_releases', 'official_rss'] }),
+  );
   const get = vi.fn(async () => Response.json({ hot: [], selected: [raw], fetchedAt: Date.now(), expiresAt: Date.now() + 60_000 }));
   vi.stubGlobal('fetch', get);
   const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);

@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, expect, it, vi } from 'vitest';
 import App from '../App';
 import { clearWorkspace, getMeta, setMeta } from '../lib/db';
-import { DEFAULT_OFFICIAL_RSS_FEEDS, SUBSCRIPTION_META_KEY } from '../lib/subscription';
+import { ALL_SUBSCRIPTION_SOURCE_IDS, DEFAULT_OFFICIAL_RSS_FEEDS, SUBSCRIPTION_META_KEY } from '../lib/subscription';
 
 beforeEach(async () => {
   await clearWorkspace();
@@ -29,6 +29,8 @@ it('打开工作台并行读取已启用信源，切回发现时复用结果，�
   expect(requests.mock.calls.filter(([url]) => url.includes('search/repositories'))).toHaveLength(1);
   expect(requests.mock.calls.filter(([url]) => url.includes('__xbatch_rss'))).toHaveLength(DEFAULT_OFFICIAL_RSS_FEEDS.length);
   expect(requests.mock.calls.filter(([url]) => url.includes('__xbatch_aihot'))).toHaveLength(1);
+  expect(requests.mock.calls.filter(([url]) => url.includes('hn.algolia.com'))).toHaveLength(2);
+  expect(requests.mock.calls.filter(([url]) => url.includes('huggingface.co/api/'))).toHaveLength(2);
   fireEvent.click(screen.getAllByRole('link', { name: '发现' })[0]);
   expect(await screen.findByText('demo/p0')).toBeInTheDocument();
   expect(requests.mock.calls.filter(([url]) => url.includes('search/repositories'))).toHaveLength(1);
@@ -38,7 +40,10 @@ it('打开工作台并行读取已启用信源，切回发现时复用结果，�
 
 it('已暂停的源不会请求，已读、未读和新增按事件区分，重新打开保留阅读状态', async () => {
   window.history.replaceState(null, '', '/#discover');
-  await setMeta(SUBSCRIPTION_META_KEY, JSON.stringify({ pausedSources: ['aihot', 'official_releases', 'official_rss'] }));
+  await setMeta(
+    SUBSCRIPTION_META_KEY,
+    JSON.stringify({ pausedSources: ['aihot', 'hacker_news', 'huggingface_trending', 'official_releases', 'official_rss'] }),
+  );
   const get = vi.fn(async () => projects(['one']));
   vi.stubGlobal('fetch', get);
   const first = render(<App />);
@@ -58,8 +63,12 @@ it('已暂停的源不会请求，已读、未读和新增按事件区分，重�
   await waitFor(async () => expect(JSON.parse((await getMeta('discoverReadEvents'))!)).toHaveLength(2));
   first.unmount();
   render(<App />);
-  const unread = await screen.findByRole('button', { name: '标为未读 demo/one' });
+  // 「只看未读」偏好已持久化，重开后已读条目保持隐藏；取消「只看未读」即可找回已读项并改回未读
+  await waitFor(() => expect(screen.getByRole('button', { name: '只看未读' })).toHaveAttribute('aria-pressed', 'true'));
   expect(screen.getByText('本次新增 0 条')).toBeInTheDocument();
+  expect(screen.queryByText('demo/one')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '只看未读' }));
+  const unread = await screen.findByRole('button', { name: '标为未读 demo/one' });
   fireEvent.click(unread);
   fireEvent.click(screen.getByRole('button', { name: '只看未读' }));
   expect(screen.getByText('demo/one')).toBeInTheDocument();
@@ -68,7 +77,7 @@ it('已暂停的源不会请求，已读、未读和新增按事件区分，重�
 
 it('已暂停全部订阅时不对外请求，示例需手动查看，示例不写入阅读进度', async () => {
   window.history.replaceState(null, '', '/#discover');
-  await setMeta(SUBSCRIPTION_META_KEY, JSON.stringify({ pausedSources: ['aihot', 'github_projects', 'official_releases', 'official_rss'] }));
+  await setMeta(SUBSCRIPTION_META_KEY, JSON.stringify({ pausedSources: ALL_SUBSCRIPTION_SOURCE_IDS }));
   render(<App />);
   expect(await screen.findByRole('alert')).toHaveTextContent('所有订阅源均已暂停');
   expect(fetch).not.toHaveBeenCalled();
@@ -82,7 +91,10 @@ it('已暂停全部订阅时不对外请求，示例需手动查看，示例不�
 
 it('超过五分钟再进入发现会刷新，失败保留上次内容并支持手动恢复', async () => {
   window.history.replaceState(null, '', '/#discover');
-  await setMeta(SUBSCRIPTION_META_KEY, JSON.stringify({ pausedSources: ['aihot', 'official_releases', 'official_rss'] }));
+  await setMeta(
+    SUBSCRIPTION_META_KEY,
+    JSON.stringify({ pausedSources: ['aihot', 'hacker_news', 'huggingface_trending', 'official_releases', 'official_rss'] }),
+  );
   const requests = vi.fn(async () => projects(['initial']));
   vi.stubGlobal('fetch', requests);
   render(<App />);

@@ -1,3 +1,6 @@
+.discover-title-row { min-width: 0; }
+.discover-title-row h1 { flex-shrink: 0; white-space: nowrap; }
+.discover-title-row .date-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .discover-sync { margin: -8px 0 17px; gap: 5px 10px; }
 .discover-tools { display: flex; align-items: center; gap: 8px; }
 .discover-search { position: relative; flex: 1; min-width: 0; }
@@ -27,6 +30,9 @@
 .discover-tags button:first-child { color: var(--blue-dark); background: var(--blue-soft); border-radius: var(--radius-xs); padding: 2px 8px; }
 .discover-tags button:hover { color: var(--blue); text-decoration: underline; }
 .discover-controls-left, .discover-controls-right { flex-wrap: wrap; gap: 6px; }
+.discover-shuffle-btn { min-height: 28px; padding: 0 10px; font-size: 12px; color: var(--blue-dark); background: var(--blue-soft); border-color: transparent; }
+.discover-shuffle-btn:hover { background: #dbe6ff; }
+.tag-rising { background: #fff3eb; color: #c44d15; font-weight: 600; }
 @media (max-width: 1100px) {
   .discover-header .discover-title-row { min-width: 0; }
   .discover-title-row .date-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

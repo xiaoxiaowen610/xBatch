@@ -39,9 +39,10 @@ function dates(value: unknown, now: Date) {
 }
 
 async function projects(now: Date): Promise<DiscoverCandidate[]> {
-  const since = new Date(now.getTime() - 30 * DAY).toISOString().slice(0, 10);
+  // Query newly created AI repos from the last 7 days and rank by star velocity (stars/hour)
+  const since = new Date(now.getTime() - 7 * DAY).toISOString().slice(0, 10);
   const params = new URLSearchParams({
-    q: `topic:ai archived:false created:>=${since}`, sort: 'stars', order: 'desc', per_page: '10',
+    q: `topic:ai archived:false created:>=${since}`, sort: 'stars', order: 'desc', per_page: '15',
   });
   const { items } = await readGithub('search/repositories?' + params);
   if (!Array.isArray(items)) throw new Error('GitHub 项目列表格式异常。');
@@ -55,21 +56,30 @@ async function projects(now: Date): Promise<DiscoverCandidate[]> {
     if (row.html_url !== url || !published || !Number.isSafeInteger(row.stargazers_count) || row.stargazers_count < 0) continue;
     const id = 'github-project-' + repo.toLowerCase();
     if (candidates.some((item) => item.id === id)) continue;
+    const ageHours = Math.max(1, (now.getTime() - Date.parse(published.publishedAt)) / 3_600_000);
+    const starsPerHour = row.stargazers_count / ageHours;
+    const velocityLabel = starsPerHour >= 1
+      ? `⚡ ${starsPerHour >= 10 ? Math.round(starsPerHour) : starsPerHour.toFixed(1)} ★/h`
+      : undefined;
+    const risingScore = Math.max(1, Math.round(starsPerHour * 18 + Math.log10(row.stargazers_count + 1) * 15));
     const description = typeof row.description === 'string' ? row.description.trim().slice(0, 180) : '';
-    const summary = `GitHub · 近 30 天新建 AI 项目 · ${row.stargazers_count} 星`;
+    const summary = `GitHub 7天黑马 · ${row.stargazers_count} 星${velocityLabel ? ` · ${velocityLabel}` : ''}`;
     candidates.push({
       id, eventId: id, url, normalizedUrl: normalizeMaterialUrl(url), source: 'GitHub', author: repo.split('/')[0],
       title: repo, shortTitle: repo, query: repo, summary, excerpt: description ? summary + ' · ' + description : summary,
       channels: ['开源项目'], bucket: 'github_oss', category: 'opensource', artKind: 'github',
-      topicTag: /\b(code|coding|codex|cli|sdk|mcp)\b|编程|代码|开发工具/i.test(repo + ' ' + description) ? 'AI 编程' : '效率工具',
+      topicTag: /\b(code|coding|codex|cli|sdk|mcp|agent)\b|编程|代码|开发工具/i.test(repo + ' ' + description) ? 'AI 编程' : '效率工具',
       signalValue: row.stargazers_count,
       signalUnit: '星标',
+      risingScore,
+      velocityLabel,
       angle: '选一个日常任务实测，记录安装成本、效果和不适用的场景。',
       ...published,
     });
-    if (candidates.length === 10) break;
   }
-  return candidates;
+  return candidates
+    .sort((a, b) => (b.risingScore || 0) - (a.risingScore || 0))
+    .slice(0, 10);
 }
 
 async function latestRelease({ repo, name, author }: typeof RELEASES[number], now: Date): Promise<DiscoverCandidate | undefined> {

@@ -220,12 +220,14 @@ describe('P5 多信源自动发现、同事件聚合、失败隔离与 T09-04 �
     fireEvent.click(manager);
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: '暂停 官方与自定义 RSS' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '暂停 Hacker News 飙升' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '暂停 Hugging Face 飙升' }));
     fireEvent.click(within(dialog).getByRole('button', { name: '同步全部启用源' }));
 
     await waitFor(() => expect(within(dialog).getAllByText(/1 条可用/).length).toBeGreaterThanOrEqual(2));
     // Refresh GitHub projects a second time -> multi-sample growth appears!
-    fireEvent.click(within(dialog).getByRole('button', { name: '刷新 GitHub 开源项目' }));
-    await waitFor(() => expect(within(dialog).getByRole('button', { name: '刷新 GitHub 开源项目' })).toBeEnabled());
+    fireEvent.click(within(dialog).getByRole('button', { name: '刷新 GitHub 7 天黑马' }));
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: '刷新 GitHub 7 天黑马' })).toBeEnabled());
     expect(releaseCalls).toBeGreaterThanOrEqual(1);
     fireEvent.click(within(dialog).getByRole('button', { name: '完成' }));
 

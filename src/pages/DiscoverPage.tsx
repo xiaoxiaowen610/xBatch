@@ -17,6 +17,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Shuffle,
   RotateCcw,
   Rss,
   SlidersHorizontal,
@@ -118,8 +119,37 @@ export function DiscoverPage({
   const [subInputError, setSubInputError] = useState('');
 
   const standalone = useDiscoveryFeeds(!discovery, signedIn, true, false);
-  const { settings, persistSettings, loaded, sourceStates, refresh, updatingSource, feedError, readKeys, markRead, newKeys } = discovery ?? standalone;
+  const {
+    settings,
+    persistSettings,
+    loaded,
+    sourceStates,
+    refresh,
+    updatingSource,
+    feedError,
+    readKeys,
+    markRead,
+    newKeys,
+    seenCounts,
+    recordImpressions,
+  } = discovery ?? standalone;
   const [useSeedView, setUseSeedView] = useState(false);
+  const hydratedUnreadRef = useRef(false);
+  const lastShownBatchRef = useRef<DiscoverCandidate[]>([]);
+
+  useEffect(() => {
+    if (!loaded || hydratedUnreadRef.current) return;
+    hydratedUnreadRef.current = true;
+    if (settings.onlyUnread) {
+      setFilters((curr) => (curr.status ? curr : { ...curr, status: '未读' }));
+    }
+  }, [loaded, settings.onlyUnread]);
+
+  useEffect(() => () => {
+    if (lastShownBatchRef.current.length > 0) {
+      recordImpressions(lastShownBatchRef.current);
+    }
+  }, []);
 
   useEffect(() => {
     const strip = tabStrip.current;
@@ -152,18 +182,36 @@ export function DiscoverPage({
   }
 
   const updateFeed = (source: Parameters<typeof refresh>[0] = 'all') => {
+    if (!useSeedView && tab === '今日推荐' && lastShownBatchRef.current.length > 0) {
+      recordImpressions(lastShownBatchRef.current);
+    }
     if (useSeedView) selectTab('今日推荐', false);
     setUseSeedView(false);
     setSubInputError('');
-    void refresh(source);
+    void refresh(source).then((res) => {
+      if (!res || source !== 'all') return;
+      onToast(
+        res.addedCount > 0
+          ? `更新完成：新增 ${res.addedCount} 条候选（当前共 ${res.totalCount} 条）`
+          : '已完成检查：各源暂无新增，可点「换一批」浏览其余候选',
+      );
+    });
   };
 
   const livePool = useMemo(() => {
-    const list: DiscoverCandidate[] = [];
+    // Round-robin interleave active sources so rising items from HN, HF, GitHub, AIHOT, Official & RSS blend fairly
+    const buckets: DiscoverCandidate[][] = [];
     for (const def of SOURCE_DEFS) {
       const st = sourceStates[def.id];
       if (!st.paused && st.candidates.length) {
-        list.push(...st.candidates);
+        buckets.push(st.candidates);
+      }
+    }
+    const list: DiscoverCandidate[] = [];
+    const maxLen = Math.max(0, ...buckets.map((b) => b.length));
+    for (let i = 0; i < maxLen; i += 1) {
+      for (const bucket of buckets) {
+        if (bucket[i]) list.push(bucket[i]);
       }
     }
     return aggregateDiscoverEvents(list);
@@ -185,7 +233,19 @@ export function DiscoverPage({
     if (!hasLiveSnapshot) return updatingSource ? '正在拉取' : '暂无实时数据';
     const names = SOURCE_DEFS
       .filter((def) => !sourceStates[def.id].paused && sourceStates[def.id].candidates.length > 0)
-      .map((def) => (def.id === 'aihot' ? 'AIHOT' : def.id === 'github_projects' ? 'GitHub' : def.id === 'official_releases' ? '官方版本' : 'RSS'));
+      .map((def) => (
+        def.id === 'aihot'
+          ? 'AIHOT'
+          : def.id === 'hacker_news'
+            ? 'HN'
+            : def.id === 'huggingface_trending'
+              ? 'HuggingFace'
+              : def.id === 'github_projects'
+                ? 'GitHub'
+                : def.id === 'official_releases'
+                  ? '官方版本'
+                  : 'RSS'
+      ));
     return names.join(' + ') || '实时信源';
   }, [hasLiveSnapshot, sourceStates, updatingSource, useSeedView]);
 
@@ -247,13 +307,31 @@ export function DiscoverPage({
         entries,
         settings,
         mutedIds: mutedSet,
+        readKeys: useSeedView ? undefined : readKeys,
+        seenCounts: useSeedView ? undefined : seenCounts,
       }),
-    [drafts, entries, materials, mutedSet, publications, settings, feedPool],
+    [drafts, entries, feedPool, materials, mutedSet, publications, readKeys, seenCounts, settings, useSeedView],
   );
 
   const visibleCandidates = useMemo(() => selectDiscoverCandidates(feedPool, {
-    tab, filters, keyword, mutedIds: mutedSet, savedMaterials: materials, recommended: forYouResult.items,
-  }), [tab, filters, keyword, mutedSet, materials, forYouResult.items, feedPool]);
+    tab,
+    filters,
+    keyword,
+    mutedIds: mutedSet,
+    savedMaterials: materials,
+    recommended: forYouResult.items,
+    readKeys: useSeedView ? undefined : readKeys,
+    seenCounts: useSeedView ? undefined : seenCounts,
+    eventKeyOf: extractCanonicalEventKey,
+  }), [tab, filters, keyword, mutedSet, materials, forYouResult.items, feedPool, readKeys, seenCounts, useSeedView]);
+
+  useEffect(() => {
+    if (!useSeedView && tab === '今日推荐' && visibleCandidates.length > 0) {
+      lastShownBatchRef.current = visibleCandidates;
+    } else {
+      lastShownBatchRef.current = [];
+    }
+  }, [tab, useSeedView, visibleCandidates]);
 
   const sections = useMemo(() => {
     if (tab !== '今日推荐' || filters.sort !== '推荐优先') {
@@ -428,8 +506,16 @@ export function DiscoverPage({
                 value={keyword} onChange={e => applyFilters(filters, e.target.value)} />
             </label>
             {!useSeedView && (
-              <button type="button" className={`chip-button discover-unread ${onlyUnread ? 'is-active' : ''}`}
-                aria-pressed={onlyUnread} onClick={() => applyFilters({ ...filters, status: onlyUnread ? '' : '未读' })}>
+              <button
+                type="button"
+                className={`chip-button discover-unread ${onlyUnread ? 'is-active' : ''}`}
+                aria-pressed={onlyUnread}
+                onClick={() => {
+                  const nextUnread = !onlyUnread;
+                  persistSettings((curr) => ({ ...curr, onlyUnread: nextUnread }));
+                  applyFilters({ ...filters, status: nextUnread ? '未读' : '' });
+                }}
+              >
                 只看未读
               </button>
             )}
@@ -461,10 +547,26 @@ export function DiscoverPage({
               {!useSeedView && <span>{updating ? '正在更新各源…' : `本次新增 ${newCount} 条`}</span>}
             </div>
             {!useSeedView && !showIgnored && (
-              <button type="button" className="text-button tiny" disabled={!unreadVisible.length}
-                onClick={() => { markRead(unreadVisible); onToast(`已将本批 ${unreadVisible.length} 条标为已读`); }}>
-                本批标为已读
-              </button>
+              <div className="row wrap-row">
+                {tab === '今日推荐' && visibleCandidates.length > 0 && unblockedCandidates.length > visibleCandidates.length && (
+                  <button
+                    type="button"
+                    className="button button-small discover-shuffle-btn"
+                    onClick={() => {
+                      recordImpressions(visibleCandidates);
+                      markRead(visibleCandidates);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                      onToast(`已换一批未看候选（当前池共 ${unblockedCandidates.length} 条）`);
+                    }}
+                  >
+                    <Shuffle size={13} />换一批
+                  </button>
+                )}
+                <button type="button" className="text-button tiny" disabled={!unreadVisible.length}
+                  onClick={() => { markRead(unreadVisible); onToast(`已将本批 ${unreadVisible.length} 条标为已读`); }}>
+                  本批标为已读
+                </button>
+              </div>
             )}
           </div>
 
@@ -542,6 +644,9 @@ export function DiscoverPage({
                         >
                           同事件 {candidate.aggregatedCount} 源
                         </button>
+                      )}
+                      {candidate.velocityLabel && (
+                        <span className="tag tag-rising">{candidate.velocityLabel}</span>
                       )}
                       {candidate.growthLabel && (
                         <span className="tag tag-blue">{candidate.growthLabel}</span>
@@ -926,7 +1031,7 @@ export function DiscoverPage({
           <div className="capture-form">
             <div className="between wrap-row">
               <p className="muted small">
-                独立管理 AIHOT、GitHub 开源、工具官方版本与 RSS。单源失败不会影响其他信源与人工导入，同事件自动折叠。
+                独立管理 AIHOT、Hacker News 飙升、Hugging Face 飙升、GitHub 7 天黑马、工具官方版本与 RSS。单源失败互不影响，同事件自动折叠。
               </p>
               <button
                 type="button"
@@ -1180,7 +1285,7 @@ export function DiscoverPage({
           <div className="capture-form">
             <div className="form-grid discover-filter-grid">
               {([
-                ['source', '信息来源', ['AIHOT', 'GitHub', 'RSS', 'X', '官方']],
+                ['source', '信息来源', ['AIHOT', 'HN', 'HuggingFace', 'GitHub', 'RSS', 'X', '官方']],
                 ['format', '内容形式', FORMATS],
                 ['period', '发布时间', DISCOVER_PERIODS],
                 ['status', '阅读状态', useSeedView ? ['已收藏', '已忽略'] : ['未读', '已读', '已收藏', '已忽略']],

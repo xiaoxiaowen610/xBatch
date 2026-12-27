@@ -48,7 +48,7 @@ export interface DiscoverCandidate {
   query: string;
   url: string;
   normalizedUrl: string;
-  source: 'AIHOT' | 'GitHub' | 'X' | '官方' | 'RSS';
+  source: 'AIHOT' | 'GitHub' | 'HN' | 'HuggingFace' | 'X' | '官方' | 'RSS';
   author: string;
   category: MaterialCategory;
   topicTag: Exclude<DiscoverTopicTag, '全部'>;
@@ -60,7 +60,9 @@ export interface DiscoverCandidate {
   rank?: number;
   excerpt?: string;
   signalValue?: number;
-  signalUnit?: '信号' | '星标';
+  signalUnit?: '信号' | '星标' | '赞' | '飙升';
+  risingScore?: number;
+  velocityLabel?: string;
   growthLabel?: string;
   recommendReason?: string;
   aggregatedCount?: number;
@@ -417,7 +419,7 @@ export function buildHotRankList(candidates: DiscoverCandidate[]): HotRankEntry[
 }
 
 export const DISCOVER_PERIODS = ['今天', '近 24 小时', '近 3 天', '近 7 天'] as const;
-export const DISCOVER_SORTS = ['最新优先', '热度优先', '推荐优先'] as const;
+export const DISCOVER_SORTS = ['飙升优先', '最新优先', '热度优先', '推荐优先'] as const;
 export interface DiscoverFilters {
   source: DiscoverCandidate['source'] | '';
   format: DiscoverFormat | '';
@@ -437,6 +439,9 @@ interface DiscoverFilterOptions {
   mutedIds: ReadonlySet<string>;
   savedMaterials: Material[];
   recommended: DiscoverCandidate[];
+  readKeys?: ReadonlySet<string>;
+  seenCounts?: Record<string, number>;
+  eventKeyOf?: (item: DiscoverCandidate) => string;
   now?: Date;
 }
 
@@ -529,15 +534,33 @@ export function selectDiscoverCandidates(
 
   const latest = (item: DiscoverCandidate) => publicationTime(item, now) || 0;
   const byTime = (a: DiscoverCandidate, b: DiscoverCandidate) => latest(b) - latest(a);
-  if (filters.sort === '最新优先') return matches.sort(byTime);
+  const keyOf = options.eventKeyOf ?? ((item: DiscoverCandidate) => item.eventId);
+  const isRead = (item: DiscoverCandidate) => Boolean(options.readKeys?.has(keyOf(item)));
+  const seenCount = (item: DiscoverCandidate) => options.seenCounts?.[keyOf(item)] ?? 0;
+  const unreadFirst = (a: DiscoverCandidate, b: DiscoverCandidate) => Number(isRead(a)) - Number(isRead(b));
+
+  if (filters.sort === '飙升优先') {
+    const scoreOf = (item: DiscoverCandidate) => {
+      const base =
+        item.risingScore
+        ?? (item.rank ? Math.max(10, 120 - item.rank * 8) : item.heat ? Math.min(100, item.heat) : item.signalValue ? Math.min(80, item.signalValue) : 20);
+      const freshnessBonus = item.dayGroup === '今天' ? 24 : item.dayGroup === '昨天' ? 8 : 0;
+      const surgeBonus = item.growthLabel && /(?:↑|\+)/.test(item.growthLabel) ? 45 : 0;
+      const decay = surgeBonus ? 0 : seenCount(item) * 24;
+      return base + freshnessBonus + surgeBonus - decay;
+    };
+    return matches.sort((a, b) => unreadFirst(a, b) || scoreOf(b) - scoreOf(a) || byTime(a, b));
+  }
+  if (filters.sort === '最新优先') return matches.sort((a, b) => unreadFirst(a, b) || byTime(a, b));
   if (filters.sort === '热度优先') {
-    // Keep AIHOT ranks, discussion signals and GitHub stars in separate groups.
+    // Keep AIHOT ranks, discussion signals, HN/HF rising scores and GitHub stars in separate groups.
     const tier = (item: DiscoverCandidate) => item.rank ? 0 : item.heat != null || item.signalUnit === '信号' ? 1
-      : item.signalUnit === '星标' ? 2 : 3;
+      : item.signalUnit === '飙升' || item.signalUnit === '赞' ? 2
+      : item.signalUnit === '星标' ? 3 : 4;
     return matches.sort((a, b) => tier(a) - tier(b) || (a.rank ?? 0) - (b.rank ?? 0)
       || (b.heat ?? b.signalValue ?? 0) - (a.heat ?? a.signalValue ?? 0) || byTime(a, b));
   }
   if (tab === '今日推荐') return matches;
   const order = new Map(recommended.map((item, index) => [item.id, index]));
-  return matches.sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity) || byTime(a, b));
+  return matches.sort((a, b) => unreadFirst(a, b) || (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity) || byTime(a, b));
 }

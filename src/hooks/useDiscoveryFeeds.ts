@@ -17,7 +17,9 @@ import {
 
 export const SOURCE_DEFS: { id: SubscriptionSourceId; label: string; description: string }[] = [
   { id: 'aihot', label: 'AIHOT 热点与精选', description: '公开多源讨论事件与 24h 教程/产品动态' },
-  { id: 'github_projects', label: 'GitHub 开源项目', description: '近 30 天高星新建 AI 开源仓库' },
+  { id: 'hacker_news', label: 'Hacker News 飙升', description: '近 48h 高热 AI 讨论与 72h Show HN 独立开发新品（按互动流速排名）' },
+  { id: 'huggingface_trending', label: 'Hugging Face 飙升', description: '官方 trendingScore 热门开源模型与可直接试玩的 AI Spaces Demo' },
+  { id: 'github_projects', label: 'GitHub 7 天黑马', description: '近 7 天新建 AI 开源项目，按每小时涨星速度排序' },
   { id: 'official_releases', label: '工具官方版本', description: 'Claude Code 与 Codex 最新正式版 Release（排除预发布）' },
   {
     id: 'official_rss',
@@ -28,8 +30,12 @@ export const SOURCE_DEFS: { id: SubscriptionSourceId; label: string; description
 
 const AUTO_INTERVAL = 5 * 60_000;
 const MAX_EVENTS = 2000;
+const MAX_SIGNALS = 400;
+const MAX_SEEN = 500;
 const KNOWN = 'discoverKnownEvents';
 const READ = 'discoverReadEvents';
+const SIGNALS = 'discoverSignalHistory';
+const SEEN = 'discoverSeenCounts';
 
 function eventKeys(raw?: string): Set<string> {
   try {
@@ -40,11 +46,41 @@ function eventKeys(raw?: string): Set<string> {
   }
 }
 
+function parseSignalHistory(raw?: string): Map<string, SignalSampleRecord> {
+  const map = new Map<string, SignalSampleRecord>();
+  try {
+    const parsed = JSON.parse(raw || '{}') as Record<string, SignalSampleRecord>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return map;
+    for (const [key, rec] of Object.entries(parsed).slice(-MAX_SIGNALS)) {
+      if (rec && typeof rec.value === 'number' && typeof rec.count === 'number' && typeof rec.unit === 'string') {
+        map.set(key, rec);
+      }
+    }
+  } catch {
+    return map;
+  }
+  return map;
+}
+
+function parseSeenCounts(raw?: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  try {
+    const parsed = JSON.parse(raw || '{}') as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return out;
+    for (const [key, val] of Object.entries(parsed).slice(-MAX_SEEN)) {
+      if (typeof val === 'number' && Number.isFinite(val) && val > 0) out[key] = Math.min(20, Math.round(val));
+    }
+  } catch {
+    return out;
+  }
+  return out;
+}
+
 function emptySources() {
   return Object.fromEntries<SourceRuntimeState>(SOURCE_DEFS.map(def => [def.id, { ...def, paused: false, candidates: [] }])) as Record<SubscriptionSourceId, SourceRuntimeState>;
 }
 
-// App 保持该状态，跨页面复用本次会话的候选。落盘仅保存设置与事件标识。
+// App 保持该状态，跨页面复用本次会话的候选。落盘仅保存设置、阅读进度与增速/曝光快照。
 export function useDiscoveryFeeds(ready: boolean, signedIn: boolean, onDiscovery: boolean, automatic = true) {
   const [settings, setSettings] = useState<SubscriptionSettings>(defaultSubscriptionSettings);
   const [sourceStates, setSourceStates] = useState(emptySources);
@@ -53,8 +89,11 @@ export function useDiscoveryFeeds(ready: boolean, signedIn: boolean, onDiscovery
   const [storageError, setStorageError] = useState('');
   const [readKeys, setReadKeys] = useState(new Set<string>());
   const [newKeys, setNewKeys] = useState(new Set<string>());
+  const [seenCounts, setSeenCounts] = useState<Record<string, number>>({});
   const known = useRef(new Set<string>());
   const reads = useRef(readKeys);
+  const seenRef = useRef<Record<string, number>>({});
+  const settingsRef = useRef<SubscriptionSettings>(defaultSubscriptionSettings());
   const history = useRef(new Map<string, SignalSampleRecord>());
   const running = useRef(false);
   const lastAttempt = useRef(0);
@@ -64,18 +103,21 @@ export function useDiscoveryFeeds(ready: boolean, signedIn: boolean, onDiscovery
   useEffect(() => {
     if (!ready) return;
     const current = ++session.current;
-    void getMetaValues([SUBSCRIPTION_META_KEY, KNOWN, READ]).then(([raw, seen, read]) => {
+    void getMetaValues([SUBSCRIPTION_META_KEY, KNOWN, READ, SIGNALS, SEEN]).then(([raw, seenKnown, read, rawSignals, rawSeen]) => {
       if (current !== session.current) return;
       const prefs = parseSubscriptionSettings(raw);
+      settingsRef.current = prefs;
       setSettings(prefs);
       const states = emptySources();
       for (const def of SOURCE_DEFS) states[def.id].paused = prefs.pausedSources.includes(def.id);
       setSourceStates(states);
-      known.current = eventKeys(seen);
+      known.current = eventKeys(seenKnown);
       reads.current = eventKeys(read);
       setReadKeys(reads.current);
       setNewKeys(new Set());
-      history.current.clear();
+      history.current = parseSignalHistory(rawSignals);
+      seenRef.current = parseSeenCounts(rawSeen);
+      setSeenCounts(seenRef.current);
       running.current = false;
       lastAttempt.current = 0;
       setUpdatingSource(null);
@@ -94,10 +136,11 @@ export function useDiscoveryFeeds(ready: boolean, signedIn: boolean, onDiscovery
   }
 
   function persistSettings(update: (current: SubscriptionSettings) => SubscriptionSettings) {
-    const next = update(settings);
+    const next = update(settingsRef.current);
+    settingsRef.current = next;
     setSettings(next);
-    setSourceStates(prev => {
-      const states = { ...prev };
+    setSourceStates((statesPrev) => {
+      const states = { ...statesPrev };
       for (const { id } of SOURCE_DEFS) states[id] = { ...states[id], paused: next.pausedSources.includes(id) };
       return states;
     });
@@ -117,22 +160,45 @@ export function useDiscoveryFeeds(ready: boolean, signedIn: boolean, onDiscovery
     save(READ, [...reads.current]);
   }
 
-  async function refresh(target: SubscriptionSourceId | 'all' = 'all') {
-    if (!loaded || running.current) return;
-    const active = SOURCE_DEFS.filter(({ id }) => !settings.pausedSources.includes(id) && (target === 'all' || id === target));
-    if (!active.length) return setRefreshError('所有订阅源均已暂停，请在信源管理中启用。');
-    if (!navigator.onLine) return setRefreshError('当前离线，联网后再更新。');
+  function recordImpressions(items: DiscoverCandidate[]) {
+    if (!items.length) return;
+    const next = { ...seenRef.current };
+    for (const item of items) {
+      const key = extractCanonicalEventKey(item);
+      next[key] = Math.min(20, (next[key] || 0) + 1);
+    }
+    const entries = Object.entries(next);
+    const trimmed = entries.length > MAX_SEEN ? Object.fromEntries(entries.slice(-MAX_SEEN)) : next;
+    seenRef.current = trimmed;
+    setSeenCounts(trimmed);
+    save(SEEN, trimmed);
+  }
+
+  async function refresh(target: SubscriptionSourceId | 'all' = 'all'): Promise<{ addedCount: number; totalCount: number } | undefined> {
+    if (!loaded || running.current) return undefined;
+    const currentSettings = settingsRef.current;
+    const active = SOURCE_DEFS.filter(({ id }) => !currentSettings.pausedSources.includes(id) && (target === 'all' || id === target));
+    if (!active.length) {
+      setRefreshError('所有订阅源均已暂停，请在信源管理中启用。');
+      return undefined;
+    }
+    if (!navigator.onLine) {
+      setRefreshError('当前离线，联网后再更新。');
+      return undefined;
+    }
     const current = session.current;
     if (target === 'all') lastAttempt.current = Date.now();
     running.current = true;
     setUpdatingSource(target);
     setRefreshError('');
     const incoming = new Set<string>();
+    let signalUpdated = false;
     await Promise.all(active.map(async ({ id }) => {
       try {
-        const res = await fetchSubscriptionSource(id, { signedIn, customRssUrls: settings.customRssUrls });
+        const res = await fetchSubscriptionSource(id, { signedIn, customRssUrls: currentSettings.customRssUrls });
         if (session.current !== current) return;
         const candidates = applyMultiSampleGrowth(res.candidates, history.current);
+        if (candidates.some((item) => item.signalValue !== undefined && item.signalUnit)) signalUpdated = true;
         for (const item of candidates) incoming.add(extractCanonicalEventKey(item));
         setSourceStates(prev => ({
           ...prev,
@@ -144,15 +210,20 @@ export function useDiscoveryFeeds(ready: boolean, signedIn: boolean, onDiscovery
         setSourceStates(prev => ({ ...prev, [id]: { ...prev[id], lastError } }));
       }
     }));
-    if (session.current !== current) return;
+    if (session.current !== current) return undefined;
     const added = [...incoming].filter(key => !known.current.has(key));
     setNewKeys(new Set(added));
     if (added.length) {
       known.current = new Set([...known.current, ...added].slice(-MAX_EVENTS));
       save(KNOWN, [...known.current]);
     }
+    if (signalUpdated) {
+      const trimmedSignals = Object.fromEntries(Array.from(history.current.entries()).slice(-MAX_SIGNALS));
+      save(SIGNALS, trimmedSignals);
+    }
     running.current = false;
     setUpdatingSource(null);
+    return { addedCount: added.length, totalCount: incoming.size };
   }
 
   useEffect(() => {
@@ -165,5 +236,18 @@ export function useDiscoveryFeeds(ready: boolean, signedIn: boolean, onDiscovery
     ? `${failures[0].label} · ${failures[0].lastError}${failures.length > 1 ? ` 另有 ${failures.length - 1} 个信源异常。可在信源管理中查看。` : ''}`
     : '');
 
-  return { loaded, settings, persistSettings, sourceStates, updatingSource, refresh, feedError, readKeys, markRead, newKeys };
+  return {
+    loaded,
+    settings,
+    persistSettings,
+    sourceStates,
+    updatingSource,
+    refresh,
+    feedError,
+    readKeys,
+    markRead,
+    newKeys,
+    seenCounts,
+    recordImpressions,
+  };
 }
