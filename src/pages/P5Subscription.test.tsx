@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearWorkspace } from '../lib/db';
 import { loadGithubFeed } from '../lib/githubFeed';
 import { localEntry, postKey } from '../lib/routine';
-import { countByRoute, routeOfCandidate, selectDiscoverCandidates } from '../lib/discover';
+import { DEFAULT_FILTERS, selectDiscoverCandidates, type DiscoverTab } from '../lib/discover';
 import {
   aggregateDiscoverEvents,
   applyMultiSampleGrowth,
@@ -165,7 +165,7 @@ describe('P5 多信源自动发现、同事件聚合、失败隔离与 T09-04 �
     // UI test: AIHOT fails (503), Official Releases succeeds -> UI displays Official Release candidate AND keeps manual import working!
     let releaseCalls = 0;
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-      if (url.includes('aihot.news')) return new Response(null, { status: 503 });
+      if (url.includes('__xbatch_aihot')) return new Response(null, { status: 503 });
       if (url.includes('openai/codex/releases/latest')) {
         releaseCalls += 1;
         return Response.json({
@@ -215,7 +215,9 @@ describe('P5 多信源自动发现、同事件聚合、失败隔离与 T09-04 �
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: '信源管理' }));
+    const manager = screen.getByRole('button', { name: '信源管理' });
+    await waitFor(() => expect(manager).toBeEnabled());
+    fireEvent.click(manager);
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: '暂停 官方与自定义 RSS' }));
     fireEvent.click(within(dialog).getByRole('button', { name: '同步全部启用源' }));
@@ -223,7 +225,8 @@ describe('P5 多信源自动发现、同事件聚合、失败隔离与 T09-04 �
     await waitFor(() => expect(within(dialog).getAllByText(/1 条可用/).length).toBeGreaterThanOrEqual(2));
     // Refresh GitHub projects a second time -> multi-sample growth appears!
     fireEvent.click(within(dialog).getByRole('button', { name: '刷新 GitHub 开源项目' }));
-    await waitFor(() => expect(releaseCalls).toBeGreaterThanOrEqual(1));
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: '刷新 GitHub 开源项目' })).toBeEnabled());
+    expect(releaseCalls).toBeGreaterThanOrEqual(1);
     fireEvent.click(within(dialog).getByRole('button', { name: '完成' }));
 
     expect(await screen.findByText('Codex v0.9.0')).toBeInTheDocument();
@@ -407,7 +410,7 @@ describe('P5 多信源自动发现、同事件聚合、失败隔离与 T09-04 �
     ]);
   });
 
-  it('四条内容路线：RSS 源显式路线优先，其余按关键词归类；手动切换路线列出该路线全部条目而非 12 条配额', () => {
+  it('按实际内容匹配唯一主分类，手动分类与全部不受推荐配额限制', () => {
     const mk = (id: string, title: string, over: Record<string, unknown> = {}) => ({
       id,
       eventId: id,
@@ -432,36 +435,25 @@ describe('P5 多信源自动发现、同事件聚合、失败隔离与 T09-04 �
     });
     const pool = [
       mk('a', 'Claude Code Skills 拆解'),
-      mk('b', 'Veo 3 镜头一致性工作流'),
+      mk('b', 'Veo 3 镜头一致性工作流', { route: 'agent' }),
       mk('c', '我的 SaaS 如何三个月做到 MRR 1 万', { route: 'indie' }),
       mk('d', 'How we grew newsletter audience'),
       mk('e', '一篇没有关键词的文章', { topicTag: '视频制作' as const }),
       ...Array.from({ length: 15 }, (_, i) => mk(`x${i}`, `Agent 工具更新 ${i}`, { bucket: 'ai_hot' as const })),
     ];
-    expect(routeOfCandidate(pool[0])).toBe('agent');
-    expect(routeOfCandidate(pool[1])).toBe('video');
-    expect(routeOfCandidate(pool[2])).toBe('indie');
-    expect(routeOfCandidate(pool[3])).toBe('growth');
-    expect(routeOfCandidate(pool[4])).toBe('video');
-    expect(countByRoute(pool)).toEqual({ agent: 16, video: 2, indie: 1, growth: 1 });
-
-    const base = {
-      channel: '为你推荐' as const,
-      topicTag: '全部' as const,
-      source: '',
-      dayGroup: '',
-      keyword: '',
-      showIgnored: false,
-      mutedIds: new Set<string>(),
-      savedMaterials: [],
-    };
-    // 手动选路线：不受每日 3 条桶配额限制，agent 路线列出全部 16 条
-    expect(selectDiscoverCandidates(pool, { ...base, route: 'agent' })).toHaveLength(16);
-    expect(selectDiscoverCandidates(pool, { ...base, route: 'video' }).map((i) => i.id)).toEqual(['b', 'e']);
-    expect(selectDiscoverCandidates(pool, { ...base, route: 'growth' }).map((i) => i.id)).toEqual(['d']);
-    // 路线与频道叠加；忽略的候选不出现在路线里
-    expect(selectDiscoverCandidates(pool, { ...base, route: 'video', mutedIds: new Set(['b']) }).map((i) => i.id)).toEqual(['e']);
-    // 全部路线保持原有每日配额逻辑
-    expect(selectDiscoverCandidates(pool, { ...base, route: 'all' }).length).toBeLessThanOrEqual(3);
+    const recommended = rankForYouCandidates(pool, {
+      settings: defaultSubscriptionSettings(), entries: {}, mutedIds: new Set(), drafts: [], publications: [], materials: [],
+    }).items;
+    const list = (tab: DiscoverTab, ignored: string[] = []) => selectDiscoverCandidates(pool, {
+      tab, filters: { ...DEFAULT_FILTERS, sort: '推荐优先' }, recommended,
+      mutedIds: new Set(ignored), savedMaterials: [], keyword: '',
+    }).map(item => item.id);
+    expect(list('今日推荐')).toHaveLength(3);
+    expect(list('全部')).toHaveLength(20);
+    expect(list('AI 编程')).toHaveLength(16);
+    expect(list('AI 创作')).toEqual(['b', 'e']);
+    expect(list('独立开发')).toEqual(['c']);
+    expect(list('内容增长')).toEqual(['d']);
+    expect(list('AI 创作', ['b'])).toEqual(['e']);
   });
 });

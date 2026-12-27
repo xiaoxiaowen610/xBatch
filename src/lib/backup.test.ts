@@ -46,6 +46,17 @@ function createSamplePngAsset(id: string, overrides: Partial<Asset> = {}): Asset
 }
 
 describe('T03-07 数据导出、恢复预览与非覆盖恢复', () => {
+  it('损坏的网页正文和无效出处在恢复前就会拦截', async () => {
+    const backup = await buildWorkspaceBackup({});
+    const material = { id: 'm', category: 'link' };
+    const bad = (fields: object) => JSON.stringify({ ...backup, materials: [{ ...material, ...fields }] });
+    expect(() => validateBackupJson(bad({ article: { markdown: 123 } }))).toThrow('网页正文');
+    expect(() => validateBackupJson(bad({ relatedSources: [
+      { title: '来源', source: '网页', author: '', url: 'javascript:alert(1)' },
+    ] }))).toThrow('关联出处');
+    expect((await loadIdeasWorkspace()).materials).toHaveLength(0);
+  });
+
   it('完整导出并恢复选题、来源、草稿、发布快照、原图二进制和复盘指标，且不包含凭据', async () => {
     const topicId = crypto.randomUUID();
     const materialId = crypto.randomUUID();
@@ -66,6 +77,8 @@ describe('T03-07 数据导出、恢复预览与非覆盖恢复', () => {
       id: materialId,
       title: 'Anthropic CLI 更新说明',
       body: '记录了批处理超时重试参数',
+      article: { title: '版本更新', markdown: '## 新功能', url: 'https://example.org/news', fetchedAt: topic.createdAt },
+      relatedSources: [{ title: '发布帖', author: 'Anthropic', source: 'X', url: 'https://x.com/anthropic/status/1' }],
       url: 'https://github.com/anthropics/claude-code/releases/tag/v1.0.0',
       normalizedUrl: 'https://github.com/anthropics/claude-code/releases/tag/v1.0.0',
       source: 'GitHub',
@@ -167,6 +180,9 @@ describe('T03-07 数据导出、恢复预览与非覆盖恢复', () => {
     const restoredIdeas = await loadIdeasWorkspace();
     expect(restoredIdeas.topics[0]?.title).toBe('Claude Code 批量重构实测');
     expect(restoredIdeas.materials[0]?.author).toBe('Anthropic');
+    expect(restoredIdeas.materials[0]).toMatchObject({
+      article: material.article, body: material.body, relatedSources: material.relatedSources,
+    });
     expect(restoredIdeas.topicMaterials[0]?.section).toBe('evidence');
     expect(restoredWorkspace.drafts[0]?.materialIds).toEqual([materialId]);
     expect(restoredWorkspace.publications[0]?.postUrl).toBe('https://x.com/creator/status/1899999999999999999');

@@ -5,6 +5,8 @@ import { join, posix, relative, resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import { createFeedReader } from './supabase/functions/aihot-feed/feed.ts';
+import { readPublicArticle } from './server/publicArticle.ts';
 import { createLocalFileStore, type CommitPayload } from './server/localFileStore.ts';
 
 function walkFiles(dir: string): string[] {
@@ -65,6 +67,7 @@ function readRequestBody(req: IncomingMessage, maxBytes = 60 * 1024 * 1024): Pro
 }
 
 function localProjectDataPlugin(): Plugin {
+  const readAihot = createFeedReader(true);
   const store = createLocalFileStore(resolve(process.cwd(), 'data'));
 
   const attachMiddleware = (middlewares: {
@@ -72,7 +75,8 @@ function localProjectDataPlugin(): Plugin {
   }) => {
     middlewares.use((req, res, next) => {
       const rawUrl = req.url || '';
-      if (!rawUrl.startsWith('/__xbatch_fs') && !rawUrl.startsWith('/__xbatch_rss')) {
+      if (!rawUrl.startsWith('/__xbatch_fs') && !rawUrl.startsWith('/__xbatch_rss')
+        && !rawUrl.startsWith('/__xbatch_article') && !rawUrl.startsWith('/__xbatch_aihot')) {
         next();
         return;
       }
@@ -90,6 +94,24 @@ function localProjectDataPlugin(): Plugin {
 
       void (async () => {
         const parsedUrl = new URL(rawUrl, 'http://127.0.0.1');
+
+        if (req.method === 'GET' && ['/__xbatch_article', '/__xbatch_aihot'].includes(parsedUrl.pathname)) {
+          const isFeed = parsedUrl.pathname === '/__xbatch_aihot';
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-store');
+          try {
+            const result = isFeed ? await readAihot() : await readPublicArticle(parsedUrl.searchParams.get('url') || '');
+            res.end(JSON.stringify(result));
+          } catch (error) {
+            res.statusCode = 502;
+            const detail = error instanceof Error ? error.message : '';
+            const message = isFeed
+              ? 'AIHOT 暂时无法访问，请稍后重试。' + (/^AIHOT HTTP \d+$/.test(detail) ? detail : '')
+              : /[\u4e00-\u9fa5]/.test(detail) ? detail : '网页读取失败或超时，请打开原文后手动粘贴。';
+            res.end(JSON.stringify({ error: message }));
+          }
+          return;
+        }
 
         if (parsedUrl.pathname === '/__xbatch_rss' && req.method === 'GET') {
           const target = isSafePublicRssUrl(parsedUrl.searchParams.get('url') || '');

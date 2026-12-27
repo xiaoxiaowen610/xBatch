@@ -1,6 +1,7 @@
 import { createFeedReader } from '../../supabase/functions/aihot-feed/feed.ts';
 import { supabase } from './cloud';
 import type { DiscoverCandidate } from './discover';
+import { isBenefitTitle } from './discoverClassification';
 import { normalizeMaterialUrl } from './materials';
 
 const readPublic = createFeedReader();
@@ -56,7 +57,8 @@ export function mapAihotFeed(feed: Awaited<ReturnType<typeof readPublic>>, now =
     const url = original || canonical;
     const normalizedUrl = normalizeMaterialUrl(url);
     const eventId = 'aihot-' + (clean(item.storyPublicId) || id);
-    const date = new Date(clean(item.latestAt) || clean(item.publishedAt));
+    const published = clean(item.publishedAt);
+    const date = new Date(published || clean(item.latestAt));
     if (!id || !title || !normalizedUrl || !Number.isFinite(date.getTime())) continue;
     if (seen.has(id) || seen.has(normalizedUrl) || seen.has(eventId)) continue;
     seen.add(id);
@@ -64,12 +66,12 @@ export function mapAihotFeed(feed: Awaited<ReturnType<typeof readPublic>>, now =
     seen.add(normalizedUrl);
 
     const host = new URL(url).hostname;
-    const xPost = /(^|\.)x\.com$/i.test(host);
+    const xPost = /(^|\.)(x|twitter)\.com$/i.test(host) || /^X[:：]/i.test(clean(item.source?.name));
     const repo = host === 'github.com';
-    const coding = /Claude Code|Codex|Cursor|编程|代码|开发者/i.test(title);
-    const tutorial = item.category === 'tip';
-    const prompt = /提示词|prompt/i.test(title);
-    const benefit = /免费额度|免费领取|限免|福利|赠送/i.test(title);
+    const coding = /\b(claude code|codex|cursor|mcp|cli|sdk|coding)\b|编程|代码|开发工具/i.test(title);
+    const tutorial = item.category === 'tip' || /教程|入门指南|\b(tutorial|how to|step-by-step)\b/i.test(title);
+    const prompt = /提示词|\bprompts?\b/i.test(title);
+    const benefit = isBenefitTitle(title);
     const channels: DiscoverCandidate['channels'] = ['AI 热点'];
     if (xPost) channels.push('X 社区');
     if (repo) channels.push('开源项目');
@@ -85,12 +87,13 @@ export function mapAihotFeed(feed: Awaited<ReturnType<typeof readPublic>>, now =
       : '收录自 ' + author + '。打开原文核实完整背景与发布时间。';
     candidates.push({
       id: 'aihot-' + id, eventId, title, shortTitle: title, channels, url, normalizedUrl, source: 'AIHOT', author,
-      publishedLabel: (ranked ? '更新 ' : '') + publishedLabel, dayGroup: dayGroup(date, now),
+      publishedAt: date.toISOString(), publishedLabel: (published ? '' : '更新 ') + publishedLabel, dayGroup: dayGroup(date, now),
       fetchedAt: new Date(feed.fetchedAt).toISOString(),
       bucket: benefit ? 'benefit' : repo ? 'github_oss' : coding ? 'coding_tools' : tutorial || prompt ? 'tutorial_prompt' : 'ai_hot',
       category: benefit ? 'benefit' : repo ? 'opensource' : prompt ? 'prompt' : tutorial ? 'tutorial' : 'link',
-      topicTag: coding ? 'AI 编程' : /视频|剪辑/.test(title) ? '视频制作' : /绘图|图像|生图/.test(title) ? '绘图'
-        : /模型|LLM/i.test(title) ? '模型' : /写作|长文/.test(title) ? '写作' : '效率工具',
+      topicTag: /视频|剪辑|分镜|\b(video|sora|veo)\b/i.test(title) ? '视频制作' : /绘图|图像|生图|海报/.test(title) ? '绘图'
+        : /建站|搭建网站|\b(website|vps|saas)\b/i.test(title) ? '建站' : coding ? 'AI 编程'
+          : /模型|\b(llms?|gemini|gpt|claude|deepseek|qwen)\b/i.test(title) ? '模型' : /写作|长文/.test(title) ? '写作' : '效率工具',
       artKind: repo ? 'github' : xPost ? 'x_post' : benefit ? 'benefit' : 'code',
       benefit: benefit ? { officialUrl: '', regionAccount: '', costRenewal: '', claimLimit: '', verifiedAt: '', expiresAt: '' } : undefined,
       query: title.slice(0, 80),
@@ -119,6 +122,7 @@ export interface AihotSnapshot {
   candidates: DiscoverCandidate[];
   fetchedAt: number;
   expiresAt: number;
+  warning?: string;
 }
 
 let latest: AihotSnapshot | undefined;
@@ -134,14 +138,21 @@ export async function loadAihot(signedIn: boolean): Promise<AihotSnapshot> {
     const { data, error } = await supabase.functions.invoke('aihot-feed', { signal: AbortSignal.timeout(17_000) });
     if (error || !data) throw new Error('云端热点更新失败，请检查登录、网络和 aihot-feed 部署。');
     feed = data;
+  } else if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+    const response = await fetch('/__xbatch_aihot', {
+      headers: { 'X-XBatch-Local': '1' }, signal: AbortSignal.timeout(13_000), cache: 'no-store',
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data) throw new Error(data?.error || 'AIHOT 暂时无法访问，请稍后重试。');
+    feed = data;
   } else {
     feed = await readPublic().catch(() => { throw new Error('AIHOT 暂时无法访问，请稍后重试。'); });
   }
-  if (!Array.isArray(feed.hot) || !Array.isArray(feed.selected) || !Number.isFinite(feed.fetchedAt) || !Number.isFinite(feed.expiresAt)) {
+  if (!feed || !Array.isArray(feed.hot) || !Array.isArray(feed.selected) || !Number.isFinite(feed.fetchedAt) || !Number.isFinite(feed.expiresAt)) {
     throw new Error('AIHOT 响应格式异常。');
   }
   const candidates = mapAihotFeed(feed);
   if (!candidates.length && (feed.hot.length || feed.selected.length)) throw new Error('未找到可用的公开来源。');
-  latest = { candidates, fetchedAt: feed.fetchedAt, expiresAt: feed.expiresAt };
+  latest = { candidates, fetchedAt: feed.fetchedAt, expiresAt: feed.expiresAt, warning: feed.warning };
   return latest;
 }

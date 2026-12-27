@@ -44,6 +44,8 @@ interface IdeasPageProps {
   onDraftFromTopic: (topic: Topic, items: Material[]) => Promise<void>;
   onOpenLongform?: (topic: Topic) => void;
   onOpenMerge: (items: Material[]) => void;
+  onOpenAi?: (items: Material[]) => void;
+  onExtractArticle?: (material: Material) => void;
   onToast: (message: string) => void;
 }
 
@@ -90,6 +92,8 @@ export function IdeasPage({
   onDraftFromTopic,
   onOpenLongform,
   onOpenMerge,
+  onOpenAi,
+  onExtractArticle,
   onToast,
 }: IdeasPageProps) {
   const [tab, setTab] = useState<IdeasTab>('all');
@@ -254,13 +258,13 @@ export function IdeasPage({
         )}
 
         {tab !== 'topics' && (
-          <div className={`ideas-summary between ${selectedIds.length ? 'is-picked' : ''}`}>
+          <div className={`ideas-summary between wrap-row ${selectedIds.length ? 'is-picked' : ''}`}>
             <span>
               {selectedIds.length
                 ? `已勾选 ${selectedIds.length} 条素材`
                 : `${TABS.find((item) => item.id === tab)?.label || '灵感'} · ${filteredMaterials.length} 条`}
             </span>
-            <div className="row">
+            <div className="row wrap-row">
               {selectedIds.length > 0 && (
                 <button type="button" className="button button-small button-ghost" onClick={() => setSelectedIds([])}>
                   取消选择
@@ -279,6 +283,11 @@ export function IdeasPage({
               >
                 <Layers size={15} />合并研究
               </button>
+              {onOpenAi && (
+                <button type="button" className="button button-small" onClick={() => onOpenAi(selectedMaterials)}>
+                  <Sparkles size={15} />{selectedMaterials.length ? 'AI 起稿' : '回导 AI 结果'}
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -458,6 +467,11 @@ export function IdeasPage({
                     >
                       <Trash2 size={15} />
                     </button>
+                    {onExtractArticle && /^https?:\/\//i.test(material.url) && (
+                      <button type="button" className="button button-small button-ghost" onClick={() => onExtractArticle(material)}>
+                        <BookOpen size={14} />{material.article ? '查看正文' : '提取正文'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="button button-small button-ghost"

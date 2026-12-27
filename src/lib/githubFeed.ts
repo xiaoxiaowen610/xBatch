@@ -25,12 +25,15 @@ function dates(value: unknown, now: Date) {
   if (typeof value !== 'string') return;
   const date = new Date(value);
   const age = now.getTime() - date.getTime();
-  if (!Number.isFinite(age) || age < 0 || age > 30 * DAY) return;
-  const days = (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
-    - Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())) / DAY;
+  if (!Number.isFinite(age) || age < -3_600_000 || age > 30 * DAY) return;
+  const days = Math.max(
+    0,
+    (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
+      - Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())) / DAY,
+  );
   const dayGroup: DiscoverCandidate['dayGroup'] = days === 0 ? '今天' : days === 1 ? '昨天' : days === 2 ? '前天' : '其他日期';
   return {
-    dayGroup, fetchedAt: now.toISOString(),
+    dayGroup, publishedAt: date.toISOString(), fetchedAt: now.toISOString(),
     publishedLabel: date.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
   };
 }
@@ -58,7 +61,7 @@ async function projects(now: Date): Promise<DiscoverCandidate[]> {
       id, eventId: id, url, normalizedUrl: normalizeMaterialUrl(url), source: 'GitHub', author: repo.split('/')[0],
       title: repo, shortTitle: repo, query: repo, summary, excerpt: description ? summary + ' · ' + description : summary,
       channels: ['开源项目'], bucket: 'github_oss', category: 'opensource', artKind: 'github',
-      topicTag: /code|coding|编程|开发/i.test(repo + description) ? 'AI 编程' : '效率工具',
+      topicTag: /\b(code|coding|codex|cli|sdk|mcp)\b|编程|代码|开发工具/i.test(repo + ' ' + description) ? 'AI 编程' : '效率工具',
       signalValue: row.stargazers_count,
       signalUnit: '星标',
       angle: '选一个日常任务实测，记录安装成本、效果和不适用的场景。',

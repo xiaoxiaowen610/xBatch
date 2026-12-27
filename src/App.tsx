@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, ArrowLeft, Compass } from 'lucide-react';
+import { AiDraftModal } from './components/AiDraftModal';
+import { ArticleModal } from './components/ArticleModal';
+import { importShortPosts } from './lib/db';
+import type { AiDraftContext } from './lib/aiDrafts';
 import { AccountModal } from './components/AccountModal';
 import { ConflictModal } from './components/ConflictModal';
 import { ManualCopyModal } from './components/ManualCopyModal';
@@ -11,6 +15,7 @@ import { Shell } from './components/Shell';
 import { TopicDetailModal } from './components/TopicDetailModal';
 import { TopicLongformModal } from './components/TopicLongformModal';
 import { XResearchModal, type XResearchTarget } from './components/XResearchModal';
+import { useDiscoveryFeeds } from './hooks/useDiscoveryFeeds';
 import { useWorkspace } from './hooks/useWorkspace';
 import type { DiscoverCandidate } from './lib/discover';
 import { dateKey, defaultPlan, inventoryFor, type Plan } from './lib/planner';
@@ -56,6 +61,8 @@ function candidateToMergeItem(candidate: DiscoverCandidate, saved?: Material): M
     assetIds: saved?.assetIds || [],
     benefit: saved?.benefit || candidate.benefit,
     xResearch: saved?.xResearch,
+    article: saved?.article,
+    relatedSources: candidate.relatedSources || saved?.relatedSources,
   };
 }
 
@@ -74,12 +81,15 @@ function materialToMergeItem(material: Material): MergeableSourceItem {
     assetIds: material.assetIds,
     benefit: material.benefit,
     xResearch: material.xResearch,
+    article: material.article,
+    relatedSources: material.relatedSources,
   };
 }
 
 export default function App() {
   const workspace = useWorkspace();
   const [page, setPage] = useState<Page | 'not-found'>(routeFromHash);
+  const discovery = useDiscoveryFeeds(workspace.ready, Boolean(workspace.session), page === 'discover');
   const [selectedId, setSelectedId] = useState(() => readPreference('xbatch.lastDraft'));
   const [activeId, setActiveIdState] = useState(() => readPreference('xbatch.nextDraft'));
   const [accountOpen, setAccountOpen] = useState(false);
@@ -92,6 +102,8 @@ export default function App() {
   const [newTopicTitle, setNewTopicTitle] = useState('');
   const [newTopicSummary, setNewTopicSummary] = useState('');
   const [xResearchTarget, setXResearchTarget] = useState<XResearchTarget | null>(null);
+  const [articleSource, setArticleSource] = useState<MergeableSourceItem | null>(null);
+  const [aiContext, setAiContext] = useState<(AiDraftContext & { personalAddition?: string }) | null>(null);
   const [mergeItems, setMergeItems] = useState<MergeableSourceItem[] | null>(null);
   const [toast, setToast] = useState('');
 
@@ -247,6 +259,7 @@ export default function App() {
       topicTag: candidate.topicTag,
       assetIds: [],
       benefit: candidate.benefit,
+      relatedSources: candidate.relatedSources,
     });
     showToast(result.duplicated ? '该线索已在灵感库中，已保留原笔记' : '已收藏到灵感收件箱');
     return result.material;
@@ -303,6 +316,8 @@ export default function App() {
             assetIds: item.assetIds,
             benefit: item.benefit,
             xResearch: item.xResearch,
+            article: item.article,
+            relatedSources: item.relatedSources,
           },
           [],
           { topicId: topic.id, section: params.section },
@@ -386,6 +401,7 @@ export default function App() {
         />
       ) : page === 'discover' ? (
         <DiscoverPage
+          discovery={discovery}
           signedIn={Boolean(workspace.session)}
           materials={workspace.materials}
           drafts={workspace.drafts}
@@ -394,6 +410,7 @@ export default function App() {
           mutedIds={workspace.mutedDiscoverIds}
           onToggleMute={workspace.toggleMuteDiscover}
           onCollectCandidate={handleCollectCandidate}
+          onExtractArticle={(candidate, saved) => setArticleSource(candidateToMergeItem(candidate, saved))}
           onOpenXResearch={(candidate, saved) =>
             setXResearchTarget({
               discoverId: candidate.id,
@@ -437,6 +454,8 @@ export default function App() {
           drafts={workspace.drafts}
           publications={workspace.publications}
           onQuickCapture={(topicTitle) => setCaptureState({ mode: 'capture', topicTitle })}
+          onExtractArticle={material => setArticleSource(materialToMergeItem(material))}
+          onOpenAi={items => setAiContext({ items: items.map(materialToMergeItem), topicTitle: items[0]?.topicTag || '' })}
           onEditMaterial={(material) => setCaptureState({ mode: 'capture', material })}
           onDeleteMaterial={workspace.deleteMaterial}
           onOpenTopic={(topic) => setActiveTopicId(topic.id)}
@@ -721,9 +740,41 @@ export default function App() {
         onClose={() => setXResearchTarget(null)}
       />
     )}
+    {articleSource && (
+      <ArticleModal
+        source={articleSource}
+        onClose={() => setArticleSource(null)}
+        onSave={async article => {
+          const { key: _key, existingMaterialId, ...item } = articleSource;
+          const existing = workspace.materials.find(m => m.id === existingMaterialId ||
+            (m.normalizedUrl && m.normalizedUrl === normalizeMaterialUrl(item.url)));
+          if (existingMaterialId && !existing) throw new Error('来源已移除，请重新选择。');
+          const result = await workspace.saveMaterial({
+            ...(existing || item), article, relatedSources: item.relatedSources || existing?.relatedSources,
+          });
+          if (result.duplicated) throw new Error('链接已收藏，请从灵感库打开并重新提取。');
+          return result.material;
+        }}
+        onWrite={material => {
+          setAiContext({ items: [material ? materialToMergeItem(material) : articleSource], topicTitle: articleSource.title });
+          setArticleSource(null);
+        }}
+      />
+    )}
+    {aiContext && (
+      <AiDraftModal {...aiContext} materials={workspace.materials} onClose={() => setAiContext(null)}
+        onImport={async ({ items, topicTitle, posts }) => {
+          const count = await importShortPosts(topicTitle, posts, items.map(({ key: _key, ...item }) => item));
+          await workspace.refresh();
+          navigate('queue');
+          showToast(`已导入 ${count} 条短帖草稿` + (count < posts.length ? `，已跳过 ${posts.length - count} 条重复稿` : ''));
+        }}
+      />
+    )}
     {mergeItems && (
       <MergeResearchModal
         items={mergeItems}
+        onOpenAi={setAiContext}
         onSaveAsTopic={async (params) => {
           const { topic } = await persistMergedMaterials(params);
           navigate('ideas');

@@ -1,4 +1,5 @@
 import { loadAihot } from './aihot';
+import { isBenefitTitle } from './discoverClassification';
 import type { DiscoverCandidate, DiscoverRoute, DiscoverTopicTag, QuotaBucket } from './discover';
 import { plainText } from './drafts';
 import { loadGithubFeed } from './githubFeed';
@@ -47,6 +48,16 @@ export const DEFAULT_OFFICIAL_RSS_FEEDS: RssFeedEndpoint[] = [
   // 路线 4：内容增长
   { id: 'rss-lenny', name: "Lenny's Newsletter", author: 'Lenny Rachitsky', url: 'https://www.lennysnewsletter.com/feed', route: 'growth' },
 ];
+
+// 订阅方式和发布者身份独立，个人博客和用户新增的源不自动标成官方。
+const OFFICIAL_RSS_IDS = new Set([
+  'rss-openai', 'rss-claude', 'rss-google-ai', 'rss-deepmind', 'rss-github-ai', 'rss-huggingface',
+  'rss-comfy', 'rss-replit', 'rss-vercel', 'rss-cloudflare-ai',
+]);
+
+export function isOfficialRssFeed(id: string): boolean {
+  return OFFICIAL_RSS_IDS.has(id);
+}
 
 export interface SourceRuntimeState {
   id: SubscriptionSourceId;
@@ -135,16 +146,18 @@ function computeDayMeta(rawDate: string, now: Date) {
   const dayGroup: DiscoverCandidate['dayGroup'] = days === 0 ? '今天' : days === 1 ? '昨天' : days === 2 ? '前天' : '其他日期';
   return {
     dayGroup,
+    publishedAt: date.toISOString(),
     publishedLabel: date.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
   };
 }
 
 function inferTopicFromTitle(title: string): Exclude<DiscoverTopicTag, '全部'> {
-  if (/Claude Code|Codex|Cursor|SDK|API|编程|代码|开发|CLI/i.test(title)) return 'AI 编程';
-  if (/视频|Sora|Veo|分镜/i.test(title)) return '视频制作';
-  if (/图像|生图|海报|绘图|Imagen/i.test(title)) return '绘图';
-  if (/模型|LLM|Gemini|GPT|Claude|DeepSeek|Qwen|推理/i.test(title)) return '模型';
-  if (/写作|长文|博客/i.test(title)) return '写作';
+  if (/视频|分镜|剪辑|\b(video|sora|veo)\b/i.test(title)) return '视频制作';
+  if (/图像|生图|海报|绘图|\b(imagen|image generation)\b/i.test(title)) return '绘图';
+  if (/建站|搭建网站|\b(website|vps|saas)\b/i.test(title)) return '建站';
+  if (/编程|代码|开发工具|\b(claude code|codex|cursor|sdk|api|cli|mcp|coding)\b/i.test(title)) return 'AI 编程';
+  if (/模型|推理|\b(llms?|gemini|gpt|claude|deepseek|qwen)\b/i.test(title)) return '模型';
+  if (/写作|长文|博客|\bwriting\b/i.test(title)) return '写作';
   return '效率工具';
 }
 
@@ -188,8 +201,8 @@ export function parseSyndicationXml(
 
     const rawDate = (
       node.querySelector('pubDate')?.textContent
-      || node.querySelector('updated')?.textContent
       || node.querySelector('published')?.textContent
+      || node.querySelector('updated')?.textContent
       || ''
     ).trim();
     const dateMeta = computeDayMeta(rawDate, now);
@@ -207,29 +220,41 @@ export function parseSyndicationXml(
       .slice(0, 200);
 
     const topicTag = inferTopicFromTitle(title);
+    const official = OFFICIAL_RSS_IDS.has(endpoint.id);
+    const benefit = isBenefitTitle(title);
+    const prompt = /提示词|\bprompts?\b/i.test(title);
+    const tutorial = /教程|入门指南|\b(tutorial|how to|step-by-step)\b/i.test(title);
+    const channels: DiscoverCandidate['channels'] = [];
+    if (official) channels.push('官方更新');
+    if (/(^|\.)(x|twitter)\.com$/i.test(new URL(url).hostname)) channels.push('X 社区');
+    if (benefit) channels.push('福利资源');
+    if (prompt) channels.push('提示词');
+    if (tutorial) channels.push('实用教程');
     const id = `rss-${endpoint.id}-${normalizedUrl.slice(-36).replace(/[^a-z0-9]/gi, '-')}`;
     candidates.push({
       id,
       eventId: id,
-      bucket: topicTag === 'AI 编程' ? 'coding_tools' : 'ai_hot',
-      channels: ['官方更新', 'AI 热点'],
+      bucket: benefit ? 'benefit' : tutorial || prompt ? 'tutorial_prompt' : topicTag === 'AI 编程' ? 'coding_tools' : 'ai_hot',
+      channels,
       title,
       shortTitle: title.slice(0, 42),
-      summary: rawSummary || `${endpoint.author} 官方发布更新，点击原文核实细节。`,
-      excerpt: rawSummary || `${endpoint.author} 官方更新 · ${dateMeta.publishedLabel}`,
-      angle: '核对一手官方公告中的关键变更，结合自己的真实场景做一个最小复现实测。',
+      summary: rawSummary || `${endpoint.author} · 点击原文核实细节。`,
+      excerpt: rawSummary || `${endpoint.author} · ${dateMeta.publishedLabel}`,
+      angle: benefit ? '核实领取资格、地区、续费和截止日，附官方条款。'
+        : official ? '核对一手官方公告中的关键变更，结合自己的真实场景做一个最小复现实测。'
+          : '提炼作者的观点，对照自己的实测补充条件或反例。',
       query: title.slice(0, 70),
       url,
       normalizedUrl,
       source: 'RSS',
       route: endpoint.route,
       author: endpoint.author,
-      category: 'link',
+      category: benefit ? 'benefit' : prompt ? 'prompt' : tutorial ? 'tutorial' : 'link',
+      benefit: benefit ? { officialUrl: '', regionAccount: '', costRenewal: '', claimLimit: '', verifiedAt: '', expiresAt: '' } : undefined,
       topicTag,
-      publishedLabel: dateMeta.publishedLabel,
-      dayGroup: dateMeta.dayGroup,
+      ...dateMeta,
       fetchedAt: now.toISOString(),
-      artKind: 'code',
+      artKind: benefit ? 'benefit' : 'code',
     });
     if (candidates.length >= 6) break;
   }
@@ -258,7 +283,7 @@ export async function loadOfficialRssFeeds(customUrls: string[] = [], now = new 
       const fetchViaProxy = () =>
         fetch(`/__xbatch_rss?url=${encodeURIComponent(endpoint.url)}`, {
           headers: { 'X-XBatch-Local': '1' },
-          signal: AbortSignal.timeout(8000),
+          signal: AbortSignal.timeout(10000),
         });
       const fetchDirect = () =>
         fetch(endpoint.url, {
@@ -270,12 +295,9 @@ export async function loadOfficialRssFeeds(customUrls: string[] = [], now = new 
 
       let response: Response;
       if (preferLocalProxy) {
-        try {
-          response = await fetchViaProxy();
-          if (response.status === 404) response = await fetchDirect();
-        } catch {
-          response = await fetchDirect();
-        }
+        response = await fetchViaProxy();
+        // Only fall back to direct fetch when the local proxy endpoint is absent (404), avoiding browser CORS errors on upstream timeouts
+        if (response.status === 404) response = await fetchDirect();
       } else {
         try {
           response = await fetchDirect();
@@ -339,7 +361,7 @@ export function applyMultiSampleGrowth(
   });
 }
 
-function extractCanonicalEventKey(candidate: DiscoverCandidate): string {
+export function extractCanonicalEventKey(candidate: DiscoverCandidate): string {
   const urlsToInspect = [
     candidate.normalizedUrl,
     ...(candidate.relatedSources || []).map((src) => normalizeMaterialUrl(src.url)),
@@ -627,12 +649,12 @@ export function rankForYouCandidates(
 export async function fetchSubscriptionSource(
   sourceId: SubscriptionSourceId,
   options: { signedIn: boolean; customRssUrls?: string[]; now?: Date },
-): Promise<{ candidates: DiscoverCandidate[]; fetchedAt: string }> {
+): Promise<{ candidates: DiscoverCandidate[]; fetchedAt: string; warning?: string }> {
   if (!navigator.onLine) throw new Error('当前离线，联网后再更新。');
   const now = options.now ?? new Date();
   if (sourceId === 'aihot') {
     const snap = await loadAihot(options.signedIn);
-    return { candidates: snap.candidates, fetchedAt: new Date(snap.fetchedAt).toISOString() };
+    return { candidates: snap.candidates, fetchedAt: new Date(snap.fetchedAt).toISOString(), warning: snap.warning };
   }
   if (sourceId === 'github_projects') {
     const candidates = await loadGithubFeed('projects', now);

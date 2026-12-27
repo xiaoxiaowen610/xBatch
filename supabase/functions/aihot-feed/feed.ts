@@ -13,7 +13,7 @@ interface FeedCache {
   fetchedAt?: number;
 }
 
-export function createFeedReader() {
+export function createFeedReader(local = false) {
   const cache: Record<keyof typeof paths, FeedCache> = {
     hot: { nextRead: 0 },
     selected: { nextRead: 0 },
@@ -26,7 +26,10 @@ export function createFeedReader() {
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
       redirect: 'error',
-      headers: state.etag ? { 'If-None-Match': state.etag } : {},
+      headers: {
+        ...(local ? { 'Accept-Encoding': 'gzip, br', Accept: 'application/json', 'User-Agent': 'XBatch/0.5 (personal local feed reader)' } : {}),
+        ...(state.etag ? { 'If-None-Match': state.etag } : {}),
+      },
       signal: AbortSignal.timeout(10_000),
     });
     const retry = response.headers.get('Retry-After');
@@ -67,11 +70,15 @@ export function createFeedReader() {
   }
 
   return async () => {
-    const [hot, selected] = await Promise.all([read('hot'), read('selected')]);
+    const [hot, selected] = await Promise.allSettled([read('hot'), read('selected')]);
+    if (hot.status === 'rejected' && selected.status === 'rejected') throw hot.reason;
+    const warning = hot.status === 'rejected' ? '热榜' : selected.status === 'rejected' ? '精选' : '';
     return {
-      hot,
-      selected,
-      fetchedAt: Math.min(cache.hot.fetchedAt!, cache.selected.fetchedAt!),
+      hot: hot.status === 'fulfilled' ? hot.value : [],
+      selected: selected.status === 'fulfilled' ? selected.value : [],
+      ...(warning ? { warning: 'AIHOT ' + warning + '暂不可用，仅展示成功读取的内容。' } : {}),
+      fetchedAt: Math.min(hot.status === 'fulfilled' ? cache.hot.fetchedAt! : Infinity,
+        selected.status === 'fulfilled' ? cache.selected.fetchedAt! : Infinity),
       expiresAt: Math.min(cache.hot.nextRead, cache.selected.nextRead),
     };
   };

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -149,6 +149,38 @@ describe('项目内 data/ 本地文件存储引擎（无 IndexedDB）', () => {
     // 7. 删除配图后磁盘原文件同步清理
     await deleteAssetLocal(asset.id);
     expect(existsSync(assetDiskPath)).toBe(false);
+  });
+
+  it('正文与个人笔记分别落盘，更新时只改对应文件，删除素材时保留无关的 Markdown', async () => {
+    const now = new Date().toISOString();
+    const url = 'https://example.org/tutorial';
+    const mat: Material = {
+      id: 'material-123', title: '我的标题', body: '自己的判断', url, normalizedUrl: url,
+      source: '博客', author: '作者', category: 'tutorial', topicTag: '', assetIds: [],
+      createdAt: now, updatedAt: now, article: { url, fetchedAt: now, markdown: '## 步骤\n\n先执行命令', title: '教程原文' },
+    };
+    await saveMaterialLocal(mat);
+    const dir = join(tempDir, 'articles');
+    const mirror = join(dir, 'material-123.md');
+    const text = readFileSync(mirror, 'utf8');
+    expect(text).toContain('# 教程原文');
+    expect(text).toContain(url);
+    expect(text).toContain('## 步骤\n\n先执行命令');
+    expect(text).not.toContain('自己的判断');
+    const notes = readFileSync(join(tempDir, 'ideas.md'), 'utf8');
+    expect(notes).toContain('自己的判断');
+    expect(notes).toContain('articles/material-123.md');
+    const stored = await createLocalFileStore(tempDir).readState();
+    expect(stored.materials[0].article).toEqual(mat.article);
+    const updated = { ...mat, article: { ...mat.article!, markdown: '修改后的正文' } };
+    await saveMaterialLocal(updated);
+    expect(readFileSync(mirror, 'utf8')).toContain('修改后的正文');
+    writeFileSync(join(dir, 'manual.md'), '私人笔记');
+    await saveMaterialLocal({ ...updated, deletedAt: now });
+    expect(readdirSync(dir)).toEqual(['manual.md']);
+    await saveMaterialLocal({ ...mat, id: '../manual' });
+    expect(existsSync(join(tempDir, 'manual.md'))).toBe(false);
+    expect(readFileSync(join(dir, 'manual.md'), 'utf8')).toBe('私人笔记');
   });
 
   it('乐观 revision 版本校验在旧 revision 提交时返回 conflict，并拒绝路径穿越文件名', async () => {

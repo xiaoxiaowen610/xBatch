@@ -720,6 +720,9 @@ export function useWorkspace() {
     const id = existing?.id || input.id || crypto.randomUUID();
     const preparedAdditions = additions.map((asset) => ({ ...asset, materialId: id }));
     const material: Material = {
+      // Editing the short note should not erase the separately captured page or its sources.
+      ...(existing && existing.normalizedUrl === normalizedUrl
+        ? { article: existing.article, relatedSources: existing.relatedSources } : {}),
       ...input,
       id,
       url: input.url.trim(),

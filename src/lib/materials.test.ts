@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   buildHotRankList,
   SEED_DISCOVER_CANDIDATES,
-  selectDiscoverCandidates,
 } from './discover';
+import { defaultSubscriptionSettings, rankForYouCandidates } from './subscription';
 import {
   benefitStatusLabel,
   extractUrlsFromText,
@@ -92,31 +92,15 @@ describe('P1 福利核验与发现页配比规则', () => {
   });
 
   it('为你推荐严格执行 12 条配比与单事件单名额，已忽略和已过期福利不补位', () => {
-    const recommended = selectDiscoverCandidates(SEED_DISCOVER_CANDIDATES, {
-      channel: '为你推荐',
-      topicTag: '全部',
-      source: '',
-      dayGroup: '',
-      keyword: '',
-      showIgnored: false,
-      mutedIds: new Set(),
-      savedMaterials: [],
-      now,
-    });
+    const recommend = (materials: Material[], mutedIds: string[]) => rankForYouCandidates(SEED_DISCOVER_CANDIDATES, {
+      materials, mutedIds: new Set(mutedIds), settings: defaultSubscriptionSettings(), now,
+      drafts: [], publications: [], entries: {},
+    }).items;
+    const recommended = recommend([], []);
     expect(recommended).toHaveLength(12);
     expect(new Set(recommended.map((item) => item.eventId)).size).toBe(12);
 
-    const afterIgnore = selectDiscoverCandidates(SEED_DISCOVER_CANDIDATES, {
-      channel: '为你推荐',
-      topicTag: '全部',
-      source: '',
-      dayGroup: '',
-      keyword: '',
-      showIgnored: false,
-      mutedIds: new Set([recommended[0].id]),
-      savedMaterials: [],
-      now,
-    });
+    const afterIgnore = recommend([], [recommended[0].id]);
     expect(afterIgnore).toHaveLength(11);
 
     const expiredSaved: Material = {
@@ -143,17 +127,7 @@ describe('P1 福利核验与发现页配比规则', () => {
       updatedAt: '2026-12-20T00:00:00Z',
     };
 
-    const afterExpiry = selectDiscoverCandidates(SEED_DISCOVER_CANDIDATES, {
-      channel: '为你推荐',
-      topicTag: '全部',
-      source: '',
-      dayGroup: '',
-      keyword: '',
-      showIgnored: false,
-      mutedIds: new Set(),
-      savedMaterials: [expiredSaved],
-      now,
-    });
+    const afterExpiry = recommend([expiredSaved], []);
     expect(afterExpiry.some((item) => item.id === 'hot-github-edu')).toBe(false);
     expect(afterExpiry).toHaveLength(11);
     expect(buildHotRankList(SEED_DISCOVER_CANDIDATES)).toHaveLength(10);

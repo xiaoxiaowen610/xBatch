@@ -23,6 +23,8 @@ Object.defineProperty(window, 'scrollTo', { configurable: true, value: vi.fn() }
 
 let objectUrl = 0;
 beforeEach(() => {
+  // 界面启动会更新公共信源，测试的网络响应均由各用例显式提供。
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 503 })));
   vi.stubGlobal('Blob', NodeBlob);
   vi.stubGlobal('File', NodeFile);
   Object.defineProperty(URL, 'createObjectURL', {

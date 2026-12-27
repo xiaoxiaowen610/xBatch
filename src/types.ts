@@ -102,6 +102,8 @@ export interface Material {
   assetIds: string[];
   benefit?: BenefitDetails;
   xResearch?: XResearchNote;
+  article?: { markdown: string; fetchedAt: string; url: string; title: string };
+  relatedSources?: { source: string; author: string; title: string; url: string }[];
   createdAt: string;
   updatedAt: string;
   deletedAt?: string;

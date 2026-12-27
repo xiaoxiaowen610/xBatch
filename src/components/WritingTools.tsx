@@ -37,13 +37,19 @@ export function WritingTools({ draft, materials, recent, getSelection, onDerive,
   const [tool, setTool] = useState<'模板起稿' | '拆成短帖' | '发布前检查' | '个人 Skill 与错题本'>();
   const [selection, setSelection] = useState('');
   const [skillConfig, setSkillConfig] = useState<PersonalSkillConfig>(defaultPersonalSkillConfig);
+  const skillDirtyRef = useRef(false);
   const close = () => setTool(undefined);
 
   useEffect(() => {
-    void loadPersonalSkillConfig().then(setSkillConfig);
+    let active = true;
+    void loadPersonalSkillConfig().then((loaded) => {
+      if (active && !skillDirtyRef.current) setSkillConfig(loaded);
+    });
+    return () => { active = false; };
   }, []);
 
   const updateSkillConfig = (next: PersonalSkillConfig) => {
+    skillDirtyRef.current = true;
     setSkillConfig(next);
     void savePersonalSkillConfig(next);
   };

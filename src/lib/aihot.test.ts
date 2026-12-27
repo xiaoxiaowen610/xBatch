@@ -72,6 +72,58 @@ describe('AIHOT 接口约定', () => {
     expect(get).toHaveBeenCalledTimes(2);
   });
 
+  it('本机只向固定的热榜与精选接口请求压缩 JSON，不转发凭据', async () => {
+    const get = vi.fn(async () => Response.json({ items: [item] }));
+    vi.stubGlobal('fetch', get);
+    await createFeedReader(true)();
+    expect(get).toHaveBeenCalledTimes(2);
+    for (const path of ['hot-topics', 'items?mode=selected&window=24h&limit=20']) {
+      expect(get).toHaveBeenCalledWith('https://aihot.news/api/v1/' + path, expect.objectContaining({
+        credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
+        headers: { 'Accept-Encoding': 'gzip, br', Accept: 'application/json', 'User-Agent': expect.stringContaining('XBatch') },
+      }));
+    }
+  });
+
+  it('热榜返回 567 时仍更新精选，一小时后才重试热榜', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const read = createFeedReader(true);
+    const get = vi.fn(async (url: string) => url.endsWith('hot-topics')
+      ? new Response(null, { status: 567 }) : Response.json({ items: [item] }));
+    vi.stubGlobal('fetch', get);
+    expect(await read()).toMatchObject({
+      hot: [], selected: [item], warning: expect.stringContaining('热榜'), fetchedAt: now.getTime(),
+    });
+    vi.setSystemTime(now.getTime() + 3_599_000);
+    expect((await read()).selected).toEqual([item]);
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(get.mock.calls[2][0]).toContain('items?mode=selected');
+    vi.setSystemTime(now.getTime() + 3_600_000);
+    get.mockImplementation(async () => Response.json({ items: [item] }));
+    const result = await read();
+    expect(get).toHaveBeenCalledTimes(4);
+    expect(get.mock.calls[3][0]).toContain('hot-topics');
+    expect(result.hot).toEqual([item]);
+    expect(result.warning).toBeUndefined();
+  });
+
+  it('本机页面通过同源接口读取，精选失败时保留热榜候选和提示', async () => {
+    const read = createFeedReader(true);
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('hot-topics')
+      ? Response.json({ items: [item] }) : new Response(null, { status: 503 })));
+    const partial = await read();
+    const local = vi.fn(async () => Response.json(partial));
+    vi.stubGlobal('fetch', local);
+    const result = await loadAihot(false);
+    expect(local).toHaveBeenCalledTimes(1);
+    expect(local).toHaveBeenCalledWith('/__xbatch_aihot', expect.objectContaining({
+      headers: { 'X-XBatch-Local': '1' }, cache: 'no-store',
+    }));
+    expect(result.candidates.map(candidate => candidate.id)).toEqual(['aihot-first']);
+    expect(result.warning).toContain('精选');
+  });
+
   it('登录后走云函数，失败明确提示，不会把会话转给 AIHOT', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);

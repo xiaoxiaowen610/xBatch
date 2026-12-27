@@ -1,0 +1,7 @@
+.ai-drafts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.ai-drafts .field + .field, .ai-drafts .modal-actions { margin-top: 0; }
+.ai-drafts .ideas-tabs { justify-self: start; }
+.ai-drafts .merge-sources-box { grid-template-columns: minmax(0, 1fr); }
+.ai-drafts textarea { font-size: 14px; line-height: 1.7; }
+.ai-drafts textarea[readonly] { background: #f6f8fb; font-size: 13px; }
+.ai-drafts-sources { font-size: 13px; line-height: 1.6; color: var(--blue); overflow-wrap: anywhere; }

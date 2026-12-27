@@ -215,6 +215,24 @@ function assertRecord(value: unknown, label: string): Record<string, unknown> {
 }
 
 function checkBackupContent(backup: WorkspaceBackup) {
+  const validLink = (url: unknown) => {
+    if (typeof url !== 'string' || !normalizeMaterialUrl(url)) return false;
+    const parsed = new URL(url);
+    return !parsed.username && !parsed.password;
+  };
+  for (const { article, relatedSources } of backup.materials) {
+    if (article !== undefined && (!article || typeof article.title !== 'string' || !article.title.trim()
+      || article.title.length > 500 || typeof article.markdown !== 'string' || !article.markdown.trim()
+      || article.markdown.length > 100_000 || !validLink(article.url)
+      || typeof article.fetchedAt !== 'string' || !Number.isFinite(Date.parse(article.fetchedAt)))) {
+      throw new Error('备份中的网页正文格式无效。');
+    }
+    if (relatedSources !== undefined && (!Array.isArray(relatedSources)
+      || relatedSources.some(s => !s || typeof s.source !== 'string' || typeof s.title !== 'string'
+        || typeof s.author !== 'string' || !validLink(s.url)))) {
+      throw new Error('备份中的关联出处格式无效。');
+    }
+  }
   const { draftVersions = [] } = backup;
   if (!Array.isArray(draftVersions)) throw new Error('备份文件中的历史版本列表无效。');
   const draftIds = new Set(backup.drafts.map((draft) => draft.id));

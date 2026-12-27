@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bookmark,
   BookmarkCheck,
+  BookOpen,
   CheckSquare,
   ChevronDown,
   ExternalLink,
@@ -15,54 +16,52 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Search,
   RotateCcw,
   Rss,
   SlidersHorizontal,
   Sparkles,
   Square,
   Trash2,
+  Wrench,
   X,
 } from 'lucide-react';
+import './discoverReading.css';
 import { DiscoverArt } from '../components/DiscoverArt';
 import { Modal } from '../components/Modal';
 import { XLogo } from '../components/XLogo';
-import { cachedAihot } from '../lib/aihot';
-import { getMeta, setMeta } from '../lib/db';
+import { SOURCE_DEFS, useDiscoveryFeeds } from '../hooks/useDiscoveryFeeds';
 import {
   buildHotRankList,
-  countByRoute,
-  DISCOVER_CHANNELS,
-  DISCOVER_ROUTES,
-  DISCOVER_TOPICS,
+  DEFAULT_FILTERS,
+  DISCOVER_PERIODS,
+  DISCOVER_SORTS,
+  DISCOVER_TABS,
+  RECOMMEND_SECTIONS,
+  recommendationSection,
   SEED_DISCOVER_CANDIDATES,
   selectDiscoverCandidates,
   type DiscoverCandidate,
-  type DiscoverChannel,
-  type DiscoverRouteFilter,
-  type DiscoverTopicTag,
+  type DiscoverTab,
+  type DiscoverFilters,
 } from '../lib/discover';
+import { classifyCandidate, FORMATS } from '../lib/discoverClassification';
 import { benefitStatusLabel, isBenefitExpired } from '../lib/materials';
 import type { Entries } from '../lib/routine';
 import {
   aggregateDiscoverEvents,
-  applyMultiSampleGrowth,
+  extractCanonicalEventKey,
   DEFAULT_OFFICIAL_RSS_FEEDS,
-  defaultSubscriptionSettings,
-  fetchSubscriptionSource,
   IGNORE_FEEDBACK_REASONS,
-  parseSubscriptionSettings,
+  isOfficialRssFeed,
   rankForYouCandidates,
   safePublicHttpUrl,
-  SUBSCRIPTION_META_KEY,
   type IgnoreFeedbackReason,
-  type SignalSampleRecord,
-  type SourceRuntimeState,
-  type SubscriptionSettings,
-  type SubscriptionSourceId,
 } from '../lib/subscription';
 import type { Draft, Material, Publication } from '../types';
 
 interface DiscoverPageProps {
+  discovery?: ReturnType<typeof useDiscoveryFeeds>;
   signedIn?: boolean;
   materials: Material[];
   drafts?: Draft[];
@@ -71,6 +70,7 @@ interface DiscoverPageProps {
   mutedIds: string[];
   onToggleMute: (candidateId: string) => Promise<boolean>;
   onCollectCandidate: (candidate: DiscoverCandidate) => Promise<Material>;
+  onExtractArticle?: (candidate: DiscoverCandidate, saved?: Material) => void;
   onOpenXResearch: (candidate: DiscoverCandidate, saved?: Material) => void;
   onDraftCandidate: (candidate: DiscoverCandidate, saved?: Material) => Promise<void>;
   onOpenMerge: (candidates: DiscoverCandidate[]) => void;
@@ -81,18 +81,8 @@ interface DiscoverPageProps {
   onToast: (message: string) => void;
 }
 
-const SOURCE_DEFS: { id: SubscriptionSourceId; label: string; description: string }[] = [
-  { id: 'aihot', label: 'AIHOT 热点与精选', description: '公开多源讨论事件与 24h 教程/产品动态' },
-  { id: 'github_projects', label: 'GitHub 开源项目', description: '近 30 天高星新建 AI 开源仓库' },
-  { id: 'official_releases', label: '工具官方版本', description: 'Claude Code 与 Codex 最新正式版 Release（排除预发布）' },
-  {
-    id: 'official_rss',
-    label: '官方与自定义 RSS',
-    description: `已内置 ${DEFAULT_OFFICIAL_RSS_FEEDS.length} 个精选源，按模型与 Agent、AI 视频、独立开发、内容增长四条路线分组`,
-  },
-];
-
 export function DiscoverPage({
+  discovery,
   signedIn = false,
   materials,
   drafts = [],
@@ -101,6 +91,7 @@ export function DiscoverPage({
   mutedIds,
   onToggleMute,
   onCollectCandidate,
+  onExtractArticle,
   onOpenXResearch,
   onDraftCandidate,
   onOpenMerge,
@@ -110,176 +101,61 @@ export function DiscoverPage({
   onNavigateIdeas,
   onToast,
 }: DiscoverPageProps) {
-  const [channel, setChannel] = useState<DiscoverChannel>('为你推荐');
-  const [route, setRoute] = useState<DiscoverRouteFilter>('all');
-  const [topicTag, setTopicTag] = useState<DiscoverTopicTag>('全部');
-  const [sourceFilter, setSourceFilter] = useState('');
-  const [dayFilter, setDayFilter] = useState('');
+  const [tab, setTab] = useState<DiscoverTab>('今日推荐');
+  const [filters, setFilters] = useState<DiscoverFilters>({ ...DEFAULT_FILTERS, sort: '推荐优先' });
   const [keyword, setKeyword] = useState('');
-  const [showIgnored, setShowIgnored] = useState(false);
+  const tabStrip = useRef<HTMLDivElement>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [detailCandidate, setDetailCandidate] = useState<DiscoverCandidate | null>(null);
   const [rankModalOpen, setRankModalOpen] = useState(false);
   const [channelModalOpen, setChannelModalOpen] = useState(false);
-  const [filterModalOpen, setFilterModalOpen] = useState(false);
+  const [editFilters, setEditFilters] = useState<DiscoverFilters | null>(null);
   const [subModalOpen, setSubModalOpen] = useState(false);
-  const [settings, setSettings] = useState<SubscriptionSettings>(defaultSubscriptionSettings);
+  const onlyUnread = filters.status === '未读';
+  const showIgnored = filters.status === '已忽略';
   const [newRssUrl, setNewRssUrl] = useState('');
   const [newBlockedAuthor, setNewBlockedAuthor] = useState('');
   const [subInputError, setSubInputError] = useState('');
 
-  const sampleHistoryRef = useRef(new Map<string, SignalSampleRecord>());
-  const initialAihot = cachedAihot();
-  const [useSeedView, setUseSeedView] = useState(!initialAihot);
-  const [sourceStates, setSourceStates] = useState<Record<SubscriptionSourceId, SourceRuntimeState>>(() => ({
-    aihot: {
-      ...SOURCE_DEFS[0],
-      paused: false,
-      lastFetchedAt: initialAihot ? new Date(initialAihot.fetchedAt).toISOString() : undefined,
-      candidates: initialAihot?.candidates || [],
-    },
-    github_projects: { ...SOURCE_DEFS[1], paused: false, candidates: [] },
-    official_releases: { ...SOURCE_DEFS[2], paused: false, candidates: [] },
-    official_rss: { ...SOURCE_DEFS[3], paused: false, candidates: [] },
-  }));
-  const [updatingSource, setUpdatingSource] = useState<SubscriptionSourceId | 'all' | null>(null);
-  const [feedError, setFeedError] = useState('');
+  const standalone = useDiscoveryFeeds(!discovery, signedIn, true, false);
+  const { settings, persistSettings, loaded, sourceStates, refresh, updatingSource, feedError, readKeys, markRead, newKeys } = discovery ?? standalone;
+  const [useSeedView, setUseSeedView] = useState(false);
 
   useEffect(() => {
-    void getMeta(SUBSCRIPTION_META_KEY).then((raw) => {
-      if (!raw) return;
-      const loaded = parseSubscriptionSettings(raw);
-      setSettings(loaded);
-      setSourceStates((prev) => {
-        const next = { ...prev };
-        for (const def of SOURCE_DEFS) {
-          next[def.id] = { ...next[def.id], paused: loaded.pausedSources.includes(def.id) };
-        }
-        return next;
-      });
-    });
-  }, []);
+    const strip = tabStrip.current;
+    if (strip && strip.scrollWidth > strip.clientWidth) {
+      const active = strip.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (active) strip.scrollLeft = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+    }
+  }, [tab]);
 
-  const persistSettings = (updater: (current: SubscriptionSettings) => SubscriptionSettings) => {
-    setSettings((current) => {
-      const next = updater(current);
-      void setMeta(SUBSCRIPTION_META_KEY, JSON.stringify(next));
-      return next;
+  function selectTab(next: DiscoverTab, keepUnread = true) {
+    setTab(next);
+    setFilters({
+      ...DEFAULT_FILTERS, sort: next === '今日推荐' ? '推荐优先' : '最新优先',
+      status: keepUnread && onlyUnread ? '未读' : '',
     });
-  };
-
-  const resetFiltersOnSwitch = () => {
-    setShowIgnored(false);
+    setKeyword('');
     setSelectedIds([]);
     setDetailCandidate(null);
-    setFeedError('');
-    setChannel('为你推荐');
-    setRoute('all');
-    setTopicTag('全部');
-    setDayFilter('');
-    setKeyword('');
-    setSourceFilter('');
-  };
+    setChannelModalOpen(false);
+  }
 
-  const refreshSingleSource = async (sourceId: SubscriptionSourceId, quietBanner = false) => {
-    setUpdatingSource(sourceId);
-    if (!quietBanner) setFeedError('');
-    try {
-      const res = await fetchSubscriptionSource(sourceId, {
-        signedIn,
-        customRssUrls: settings.customRssUrls,
-      });
-      const withGrowth = applyMultiSampleGrowth(res.candidates, sampleHistoryRef.current);
-      setSourceStates((prev) => ({
-        ...prev,
-        [sourceId]: {
-          ...prev[sourceId],
-          lastFetchedAt: res.fetchedAt,
-          lastError: undefined,
-          candidates: withGrowth,
-        },
-      }));
-      setUseSeedView(false);
-      return true;
-    } catch (reason) {
-      const msg = reason instanceof Error ? reason.message : '信源读取失败，请稍后重试。';
-      setSourceStates((prev) => ({
-        ...prev,
-        [sourceId]: {
-          ...prev[sourceId],
-          lastError: msg,
-        },
-      }));
-      if (!quietBanner) setFeedError(msg);
-      return false;
-    } finally {
-      setUpdatingSource(null);
-    }
-  };
+  function applyFilters(next: DiscoverFilters, query = keyword) {
+    // Search the full inbox instead of the daily shortlist when narrowing by content.
+    if (tab === '今日推荐' && (query.trim() || next.source || next.format || next.period
+      || (next.status && next.status !== '未读'))) setTab('全部');
+    setKeyword(query);
+    setFilters(next);
+    setSelectedIds([]);
+    setEditFilters(null);
+  }
 
-  const updateFeed = async () => {
-    if (settings.pausedSources.includes('aihot')) {
-      setFeedError('AIHOT 信源当前处于暂停状态，可在「信源管理」中恢复。');
-      return;
-    }
-    const ok = await refreshSingleSource('aihot', false);
-    if (ok) resetFiltersOnSwitch();
-  };
-
-  const refreshAllActiveSources = async () => {
-    const activeIds = SOURCE_DEFS
-      .map((def) => def.id)
-      .filter((id) => !settings.pausedSources.includes(id));
-    if (!activeIds.length) {
-      setSubInputError('所有订阅源均已暂停，请先启用至少一个来源。');
-      return;
-    }
-    if (!navigator.onLine) {
-      setFeedError('当前离线，联网后再更新。');
-      return;
-    }
-    setUpdatingSource('all');
-    setFeedError('');
+  const updateFeed = (source: Parameters<typeof refresh>[0] = 'all') => {
+    if (useSeedView) selectTab('今日推荐', false);
+    setUseSeedView(false);
     setSubInputError('');
-    let anySucceeded = false;
-    const errors: string[] = [];
-
-    for (const id of activeIds) {
-      try {
-        const res = await fetchSubscriptionSource(id, {
-          signedIn,
-          customRssUrls: settings.customRssUrls,
-        });
-        const withGrowth = applyMultiSampleGrowth(res.candidates, sampleHistoryRef.current);
-        setSourceStates((prev) => ({
-          ...prev,
-          [id]: {
-            ...prev[id],
-            lastFetchedAt: res.fetchedAt,
-            lastError: undefined,
-            candidates: withGrowth,
-          },
-        }));
-        anySucceeded = true;
-      } catch (reason) {
-        const msg = reason instanceof Error ? reason.message : '读取失败';
-        errors.push(`${SOURCE_DEFS.find((d) => d.id === id)?.label || id}：${msg}`);
-        setSourceStates((prev) => ({
-          ...prev,
-          [id]: {
-            ...prev[id],
-            lastError: msg,
-          },
-        }));
-      }
-    }
-    setUpdatingSource(null);
-    if (anySucceeded) {
-      setUseSeedView(false);
-    }
-    if (errors.length > 0) {
-      setFeedError(errors[0]);
-    }
+    void refresh(source);
   };
 
   const livePool = useMemo(() => {
@@ -294,7 +170,7 @@ export function DiscoverPage({
   }, [sourceStates]);
 
   const hasLiveSnapshot = !useSeedView && livePool.length > 0;
-  const rawCandidates = hasLiveSnapshot ? livePool : SEED_DISCOVER_CANDIDATES;
+  const rawCandidates = useSeedView ? SEED_DISCOVER_CANDIDATES : livePool;
 
   const latestFetchTime = useMemo(() => {
     const timestamps = Object.values(sourceStates)
@@ -305,12 +181,13 @@ export function DiscoverPage({
   }, [sourceStates]);
 
   const activeLiveSourceLabel = useMemo(() => {
-    if (!hasLiveSnapshot) return '本地示例';
+    if (useSeedView) return '本地示例';
+    if (!hasLiveSnapshot) return updatingSource ? '正在拉取' : '暂无实时数据';
     const names = SOURCE_DEFS
       .filter((def) => !sourceStates[def.id].paused && sourceStates[def.id].candidates.length > 0)
       .map((def) => (def.id === 'aihot' ? 'AIHOT' : def.id === 'github_projects' ? 'GitHub' : def.id === 'official_releases' ? '官方版本' : 'RSS'));
     return names.join(' + ') || '实时信源';
-  }, [hasLiveSnapshot, sourceStates]);
+  }, [hasLiveSnapshot, sourceStates, updatingSource, useSeedView]);
 
   const mutedSet = useMemo(() => new Set(mutedIds), [mutedIds]);
   const blockedSet = useMemo(
@@ -342,7 +219,6 @@ export function DiscoverPage({
     [materials, mutedSet, unblockedCandidates],
   );
 
-  const mutedCount = unblockedCandidates.filter((item) => mutedSet.has(item.id)).length;
 
   const findSavedMaterial = (candidate: DiscoverCandidate) =>
     materials.find(
@@ -351,9 +227,20 @@ export function DiscoverPage({
         && (item.discoverId === candidate.id || (candidate.normalizedUrl && item.normalizedUrl === candidate.normalizedUrl)),
     );
 
+  const openDetail = (item: DiscoverCandidate) => {
+    if (!useSeedView) markRead([item]);
+    setDetailCandidate(item);
+  };
+
+  const feedPool = useMemo(() => {
+    const status = filters.status;
+    if (status !== '未读' && status !== '已读') return unblockedCandidates;
+    return unblockedCandidates.filter(item => readKeys.has(extractCanonicalEventKey(item)) === (status === '已读'));
+  }, [filters.status, readKeys, unblockedCandidates]);
+
   const forYouResult = useMemo(
     () =>
-      rankForYouCandidates(unblockedCandidates, {
+      rankForYouCandidates(feedPool, {
         materials,
         drafts,
         publications,
@@ -361,42 +248,28 @@ export function DiscoverPage({
         settings,
         mutedIds: mutedSet,
       }),
-    [drafts, entries, materials, mutedSet, publications, settings, unblockedCandidates],
+    [drafts, entries, materials, mutedSet, publications, settings, feedPool],
   );
 
-  const routeCounts = useMemo(
-    () => countByRoute(unblockedCandidates.filter((item) => !mutedSet.has(item.id) && !isBenefitExpired(item))),
-    [mutedSet, unblockedCandidates],
-  );
+  const visibleCandidates = useMemo(() => selectDiscoverCandidates(feedPool, {
+    tab, filters, keyword, mutedIds: mutedSet, savedMaterials: materials, recommended: forYouResult.items,
+  }), [tab, filters, keyword, mutedSet, materials, forYouResult.items, feedPool]);
 
-  const visibleCandidates = useMemo(() => {
-    if (!showIgnored && channel === '为你推荐' && route === 'all') {
-      const kw = keyword.trim().toLowerCase();
-      return forYouResult.items.filter((item) => {
-        if (topicTag !== '全部' && item.topicTag !== topicTag) return false;
-        if (sourceFilter && item.source !== sourceFilter) return false;
-        if (dayFilter && item.dayGroup !== dayFilter) return false;
-        if (kw) {
-          const hay = [item.title, item.shortTitle, item.summary, item.excerpt, item.angle, item.query, item.author, item.topicTag]
-            .join(' ')
-            .toLowerCase();
-          if (!hay.includes(kw)) return false;
-        }
-        return true;
-      });
+  const sections = useMemo(() => {
+    if (tab !== '今日推荐' || filters.sort !== '推荐优先') {
+      return [{ name: '', subtitle: '', items: visibleCandidates }];
     }
-    return selectDiscoverCandidates(unblockedCandidates, {
-      channel,
-      route,
-      topicTag,
-      source: sourceFilter,
-      dayGroup: dayFilter,
-      keyword,
-      showIgnored,
-      mutedIds: mutedSet,
-      savedMaterials: materials,
-    });
-  }, [channel, dayFilter, forYouResult.items, keyword, materials, mutedSet, route, showIgnored, sourceFilter, topicTag, unblockedCandidates]);
+    const groups = RECOMMEND_SECTIONS.map(({ name, subtitle }) => ({
+      name,
+      subtitle,
+      items: [] as DiscoverCandidate[],
+    }));
+    for (const item of visibleCandidates) {
+      const section = recommendationSection(item);
+      groups.find(group => group.name === section)!.items.push(item);
+    }
+    return groups.filter(group => group.items.length);
+  }, [tab, filters.sort, visibleCandidates]);
 
   const recentSavedLinks = useMemo(
     () => materials.filter((item) => !item.deletedAt && item.url && !isBenefitExpired(item)).slice(0, 3),
@@ -424,7 +297,7 @@ export function DiscoverPage({
             onClick={() => {
               const found = unblockedCandidates.find((item) => item.id === entry.candidateId);
               if (closeOnSelect) setRankModalOpen(false);
-              if (found) setDetailCandidate(found);
+              if (found) openDetail(found);
             }}
           >
             <em className={entry.rank <= 3 ? `rank-top-${entry.rank}` : ''}>{entry.rank}</em>
@@ -434,7 +307,7 @@ export function DiscoverPage({
         ))}
       </div>
       <div className="discover-rank-foot between">
-        <span>{hasLiveSnapshot ? '讨论信号数' : '示例热度'} · 非 X 曝光</span>
+        <span>{useSeedView ? '示例热度' : '讨论信号数'} · 非 X 曝光</span>
         <a href="https://aihot.news/hot" target="_blank" rel="noopener noreferrer" className="origin-link">
           AIHOT <ExternalLink size={12} />
         </a>
@@ -442,15 +315,18 @@ export function DiscoverPage({
     </>
   );
 
-  const hasExtraFilters = Boolean(sourceFilter || dayFilter || keyword);
+  const activeFilters = (['source', 'format', 'period', 'status'] as const)
+    .filter(key => filters[key] && !(key === 'status' && onlyUnread));
   const updating = updatingSource !== null;
+  const unreadVisible = visibleCandidates.filter(item => !readKeys.has(extractCanonicalEventKey(item)));
+  const newCount = unblockedCandidates.filter(item => newKeys.has(extractCanonicalEventKey(item)) && !mutedSet.has(item.id)).length;
 
   return (
     <>
       <header className="page-header discover-header between">
         <div className="row discover-title-row">
           <h1>发现</h1>
-          <span className="date-label">{activeLiveSourceLabel}</span>
+          <span className="date-label" title={activeLiveSourceLabel}>{activeLiveSourceLabel}</span>
         </div>
         <div className="row header-actions">
           <button
@@ -469,7 +345,7 @@ export function DiscoverPage({
         </div>
       </header>
 
-      <div className="between wrap-row" style={{ marginBottom: 14, gap: 8 }}>
+      <div className="between wrap-row discover-sync">
         <div className="row wrap-row tiny muted" aria-live="polite">
           {hasLiveSnapshot && latestFetchTime
             ? '上次读取 ' + new Date(latestFetchTime).toLocaleString('zh-CN', {
@@ -481,155 +357,115 @@ export function DiscoverPage({
           </a>
         </div>
         <div className="row wrap-row">
-          {hasLiveSnapshot && (
-            <button
-              type="button"
-              className="text-button"
-              disabled={updating}
-              onClick={() => {
-                setUseSeedView(true);
-                resetFiltersOnSwitch();
-              }}
-            >
-              查看示例
-            </button>
-          )}
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              setUseSeedView(!useSeedView);
+              selectTab('今日推荐', false);
+            }}
+          >
+            {useSeedView ? '返回实时' : '查看示例'}
+          </button>
           <button
             type="button"
             className="button button-small"
-            disabled={updating}
+            disabled={!loaded}
             onClick={() => setSubModalOpen(true)}
           >
             <Rss size={14} />信源管理
           </button>
-          <button type="button" className="button button-small" disabled={updating} onClick={() => void updateFeed()}>
+          <button type="button" className="button button-small" disabled={updating || !loaded} onClick={() => updateFeed()}>
             <RefreshCw size={14} className={updating ? 'spin' : ''} />
-            {updating ? '读取中…' : '更新热点'}
+            {updating ? '读取中…' : '更新全部'}
           </button>
         </div>
       </div>
 
-      {feedError && (
+      {!useSeedView && feedError && (
         <p className="benefit-warning-text" role="alert">
-          {feedError} 当前显示{hasLiveSnapshot ? '已成功拉取的信源结果' : '本地示例'}，仍可导入链接或
+          {feedError} {hasLiveSnapshot ? '其他可用条目仍可查阅。' : ''}仍可导入链接或
           <a className="origin-link" href="https://aihot.news/hot" target="_blank" rel="noopener noreferrer">查看原站</a>。
         </p>
       )}
 
-      <div className="discover-strip discover-routes" role="tablist" aria-label="内容路线">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={route === 'all'}
-          className={route === 'all' ? 'is-active' : ''}
-          onClick={() => {
-            setRoute('all');
-            setSelectedIds([]);
-          }}
-        >
-          全部路线
-        </button>
-        {DISCOVER_ROUTES.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            title={item.hint}
-            aria-selected={route === item.id}
-            className={route === item.id ? 'is-active' : ''}
-            onClick={() => {
-              setRoute(item.id);
-              setSelectedIds([]);
-            }}
-          >
-            {item.label}
-            <em>{routeCounts[item.id]}</em>
-          </button>
-        ))}
-      </div>
-
       <div className="discover-channel-bar row">
-        <div className="discover-strip discover-channels" role="tablist" aria-label="发现频道">
-          {DISCOVER_CHANNELS.map((ch) => (
+        <div className="discover-strip discover-channels" role="tablist" aria-label="发现主分类" ref={tabStrip}>
+          {DISCOVER_TABS.map((name, index) => (
             <button
-              key={ch}
+              key={name}
               type="button"
               role="tab"
-              aria-selected={!showIgnored && channel === ch}
-              className={!showIgnored && channel === ch ? 'is-active' : ''}
-              onClick={() => {
-                setChannel(ch);
-                setShowIgnored(false);
+              aria-selected={tab === name}
+              aria-controls="discover-results"
+              tabIndex={tab === name ? 0 : -1}
+              className={tab === name ? 'is-active' : ''}
+              onClick={() => { if (tab !== name) selectTab(name); }}
+              onKeyDown={event => {
+                const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: DISCOVER_TABS.length - 1 }[event.key];
+                if (next === undefined) return;
+                event.preventDefault();
+                const position = (next + DISCOVER_TABS.length) % DISCOVER_TABS.length;
+                selectTab(DISCOVER_TABS[position]);
+                tabStrip.current?.querySelectorAll('button')[position].focus();
               }}
             >
-              {ch}
+              {name === '今日推荐' && <Sparkles size={14} className="discover-tab-icon" />}
+              {name}
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          className="icon-button discover-channel-more"
-          aria-label="全部频道"
-          onClick={() => setChannelModalOpen(true)}
-        >
-          <ChevronDown size={18} />
-        </button>
+        <button type="button" className="icon-button discover-channel-more" aria-label="展开全部分类"
+          onClick={() => setChannelModalOpen(true)}><ChevronDown size={18} /></button>
       </div>
 
       <div className="work-grid discover-columns">
-        <section className="discover-stream">
-          <div className="between discover-topic-bar">
-            <div className="discover-strip discover-topics" role="group" aria-label="主题筛选">
-              {DISCOVER_TOPICS.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  aria-pressed={topicTag === tag}
-                  className={topicTag === tag ? 'is-active' : ''}
-                  onClick={() => setTopicTag(tag)}
-                >
-                  {tag}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              className={`button button-small ${hasExtraFilters ? 'is-accent' : ''}`}
-              onClick={() => setFilterModalOpen(true)}
-            >
-              <SlidersHorizontal size={14} />筛选{hasExtraFilters ? ' •' : ''}
+        <section className="discover-stream" id="discover-results" role="tabpanel" aria-label={tab}>
+          <div className="discover-tools">
+            <label className="discover-search">
+              <Search size={16} />
+              <input type="search" aria-label="发现页关键词" placeholder="搜索标题、作者、标签"
+                value={keyword} onChange={e => applyFilters(filters, e.target.value)} />
+            </label>
+            {!useSeedView && (
+              <button type="button" className={`chip-button discover-unread ${onlyUnread ? 'is-active' : ''}`}
+                aria-pressed={onlyUnread} onClick={() => applyFilters({ ...filters, status: onlyUnread ? '' : '未读' })}>
+                只看未读
+              </button>
+            )}
+            <label className="discover-order">
+              <select aria-label="排序方式" value={filters.sort}
+                onChange={e => setFilters({ ...filters, sort: e.target.value as DiscoverFilters['sort'] })}>
+                {DISCOVER_SORTS.map(sort => <option key={sort}>{sort}</option>)}
+              </select>
+            </label>
+            <button type="button" className={`button button-small discover-filter-btn ${activeFilters.length ? 'is-accent' : ''}`}
+              aria-label="高级筛选" onClick={() => setEditFilters(filters)}>
+              <SlidersHorizontal size={15} />筛选{activeFilters.length > 0 && ` (${activeFilters.length})`}
             </button>
           </div>
-
-          <div className="between discover-count-bar wrap-row">
-            <div className="row wrap-row">
-              <span>
-                {showIgnored ? '已忽略候选' : route !== 'all' ? `${DISCOVER_ROUTES.find((item) => item.id === route)?.label} · ${channel === '为你推荐' ? '全部更新' : channel}` : channel === '为你推荐' ? '今日精选' : channel} · {visibleCandidates.length} 条
-              </span>
-              {!showIgnored && channel === '为你推荐' && forYouResult.sampleCount >= 3 && (
-                <button
-                  type="button"
-                  className="text-button tiny"
-                  style={{ minHeight: 24 }}
-                  onClick={() =>
-                    persistSettings((curr) => ({ ...curr, personalizedOrder: !curr.personalizedOrder }))
-                  }
-                >
-                  <Sparkles size={12} />
-                  {forYouResult.isPersonalized ? '偏好排序中（点此恢复默认）' : '默认配比（点此按个人偏好排序）'}
+          {activeFilters.length > 0 && (
+            <div className="row wrap-row discover-applied">
+              {activeFilters.map(key => (
+                <button key={key} className="tag tag-blue" aria-label={`移除筛选 ${filters[key]}`}
+                  onClick={() => applyFilters({ ...filters, [key]: '' })}>
+                  {filters[key]} <X size={13} />
                 </button>
-              )}
+              ))}
+              <button className="text-button" onClick={() => applyFilters({ ...DEFAULT_FILTERS, sort: filters.sort }, '')}>清空筛选</button>
             </div>
-            <button
-              type="button"
-              className="discover-ignore-toggle"
-              onClick={() => {
-                setShowIgnored((curr) => !curr);
-                setSelectedIds([]);
-              }}
-            >
-              {showIgnored ? '返回推荐' : `已忽略${mutedCount ? ` (${mutedCount})` : ''}`}
-            </button>
+          )}
+          <div className="between discover-count-bar wrap-row">
+            <div className="row wrap-row" aria-live="polite">
+              <span>{tab === '今日推荐' ? '今日精选' : tab} · {visibleCandidates.length} 条</span>
+              {!useSeedView && <span>{updating ? '正在更新各源…' : `本次新增 ${newCount} 条`}</span>}
+            </div>
+            {!useSeedView && !showIgnored && (
+              <button type="button" className="text-button tiny" disabled={!unreadVisible.length}
+                onClick={() => { markRead(unreadVisible); onToast(`已将本批 ${unreadVisible.length} 条标为已读`); }}>
+                本批标为已读
+              </button>
+            )}
           </div>
 
           {selectedIds.length > 0 && (
@@ -652,7 +488,17 @@ export function DiscoverPage({
           )}
 
           {visibleCandidates.length > 0 ? (
-            visibleCandidates.map((candidate) => {
+            sections.map(section => <Fragment key={section.name}>
+              {section.name && (
+                <h2 className="discover-group">
+                  {section.name === '今日热点' ? <Flame size={17} /> : section.name === '实用干货' ? <Wrench size={16} /> : <BookOpen size={16} />}
+                  <span>{section.name}</span>
+                  {section.subtitle && <span className="discover-group-sub">{section.subtitle}</span>}
+                  <small>{section.items.length}</small>
+                </h2>
+              )}
+              {section.items.map((candidate) => {
+              const { category, format, tags } = classifyCandidate(candidate);
               const saved = findSavedMaterial(candidate);
               const picked = selectedIds.includes(candidate.id);
               const isBenefit = candidate.category === 'benefit' || Boolean(candidate.benefit);
@@ -665,20 +511,33 @@ export function DiscoverPage({
                 saved?.xResearch
                 && (saved.xResearch.postUrls.length || saved.xResearch.unansweredQuestions || saved.xResearch.personalNote),
               );
+              const key = extractCanonicalEventKey(candidate);
+              const read = readKeys.has(key);
               const feedbackReason = settings.ignoreFeedback[candidate.id]?.reason;
 
               return (
                 <article key={candidate.id} className={`panel discover-card ${picked ? 'is-chosen' : ''}`}>
                   <div className="between discover-card-meta">
                     <div className="row wrap-row">
-                      <span className={`tag ${isBenefit ? 'tag-warn' : 'tag-blue'}`}>
-                        {benefitBadge || candidate.topicTag}
-                      </span>
+                      <span className="discover-source">{candidate.source}</span>
+                      {format && (
+                        <button
+                          type="button"
+                          className="discover-format-link"
+                          onClick={() => applyFilters({ ...filters, format })}
+                          title={`按「${format}」筛选`}
+                        >
+                          · {format}
+                        </button>
+                      )}
+                      {candidate.source !== candidate.author && <b className="discover-author">· {candidate.author}</b>}
+                      <span>· {candidate.publishedLabel}</span>
+                      {benefitBadge && <span className="tag tag-warn">{benefitBadge}</span>}
                       {(candidate.aggregatedCount ?? 1) > 1 && (
                         <button
                           type="button"
                           className="tag tag-green"
-                          onClick={() => setDetailCandidate(candidate)}
+                          onClick={() => openDetail(candidate)}
                           title="查看同一事件的全部报道与一手来源"
                         >
                           同事件 {candidate.aggregatedCount} 源
@@ -687,8 +546,13 @@ export function DiscoverPage({
                       {candidate.growthLabel && (
                         <span className="tag tag-blue">{candidate.growthLabel}</span>
                       )}
-                      <b className="discover-author">{candidate.author}</b>
-                      <span>· {candidate.publishedLabel}</span>
+                      {!useSeedView && (
+                        <button type="button" className="discover-read-state" aria-pressed={read}
+                          aria-label={`${read ? '标为未读' : '标为已读'} ${candidate.title}`}
+                          onClick={() => markRead([candidate], !read)}>
+                          {read ? '已读' : newKeys.has(key) ? '新增' : '未读'}
+                        </button>
+                      )}
                     </div>
                     <div className="row discover-meta-icons">
                       <button
@@ -714,7 +578,7 @@ export function DiscoverPage({
                                 return { ...curr, ignoreFeedback: nextFb };
                               });
                             }
-                            onToast(muted ? '已移入忽略列表，可在「已忽略」中补充原因或恢复' : '已恢复到候选列表');
+                            onToast(muted ? '已忽略，可在「筛选 → 阅读状态 → 已忽略」恢复' : '已恢复到候选列表');
                           });
                         }}
                       >
@@ -726,7 +590,7 @@ export function DiscoverPage({
                   <button
                     type="button"
                     className="discover-card-summary"
-                    onClick={() => setDetailCandidate(candidate)}
+                    onClick={() => openDetail(candidate)}
                   >
                     <div>
                       <strong>{candidate.title}</strong>
@@ -735,7 +599,16 @@ export function DiscoverPage({
                     {!candidate.excerpt && <DiscoverArt id={candidate.id} kind={candidate.artKind} />}
                   </button>
 
-                  {candidate.recommendReason && !showIgnored && channel === '为你推荐' && (
+                  {(category || tags.length > 0) && (
+                    <div className="row wrap-row discover-tags">
+                      {category && <button type="button" onClick={() => selectTab(category)}>{category}</button>}
+                      {tags.slice(0, 3).map(tag => (
+                        <button type="button" key={tag} onClick={() => applyFilters(filters, tag)}>#{tag}</button>
+                      ))}
+                    </div>
+                  )}
+
+                  {candidate.recommendReason && tab === '今日推荐' && filters.sort === '推荐优先' && (
                     <p className="discover-reason tiny muted">
                       推荐理由：{candidate.recommendReason}
                     </p>
@@ -779,7 +652,7 @@ export function DiscoverPage({
                   )}
 
                   <div className="between discover-controls">
-                    <div className="row">
+                    <div className="row discover-controls-left">
                       <button
                         type="button"
                         className={`button button-small button-ghost ${saved ? 'is-kept' : ''}`}
@@ -788,6 +661,7 @@ export function DiscoverPage({
                             onOpenMaterial(saved);
                             return;
                           }
+                          if (!useSeedView) markRead([candidate]);
                           void onCollectCandidate(candidate);
                         }}
                       >
@@ -796,18 +670,31 @@ export function DiscoverPage({
                       </button>
                       <a
                         href={candidate.url}
+                        onClick={() => { if (!useSeedView) markRead([candidate]); }}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="row discover-ext-link"
                       >
                         原文 <ExternalLink size={13} />
                       </a>
+                      {onExtractArticle && (
+                        <button
+                          type="button"
+                          className="button button-small button-ghost"
+                          onClick={() => {
+                            if (!useSeedView) markRead([candidate]);
+                            onExtractArticle(candidate, saved);
+                          }}
+                        >
+                          <BookOpen size={14} />{saved?.article ? '查看正文' : '提取正文'}
+                        </button>
+                      )}
                     </div>
-                    <div className="row">
+                    <div className="row discover-controls-right">
                       <button
                         type="button"
                         className="button button-small"
-                        onClick={() => onOpenXResearch(candidate, saved)}
+                        onClick={() => { if (!useSeedView) markRead([candidate]); onOpenXResearch(candidate, saved); }}
                       >
                         <XLogo />
                         {hasResearch ? '研究笔记' : '去 X 研究'}
@@ -815,7 +702,7 @@ export function DiscoverPage({
                       <button
                         type="button"
                         className="button button-small button-soft-blue"
-                        onClick={() => void onDraftCandidate(candidate, saved)}
+                        onClick={() => { if (!useSeedView) markRead([candidate]); void onDraftCandidate(candidate, saved); }}
                       >
                         <FilePenLine size={14} />起草
                       </button>
@@ -823,30 +710,19 @@ export function DiscoverPage({
                   </div>
                 </article>
               );
-            })
+            })}
+            </Fragment>)
           ) : (
             <div className="panel empty-state">
               <Lightbulb size={26} />
-              <h3>暂无匹配的候选选题</h3>
-              <p>已忽略、已过期和重复事件不会自动拿旧内容凑数。可以切换频道、重置筛选或手动导入一条链接。</p>
+              <h3>{updating && !useSeedView ? '正在读取信源…' : onlyUnread && !showIgnored ? '当前筛选下没有未读选题' : '暂无匹配的候选选题'}</h3>
+              <p>可以切换分类、清空筛选或手动导入链接。</p>
               <div className="row">
-                <button
-                  type="button"
-                  className="button"
-                  onClick={() => {
-                    setChannel('为你推荐');
-                    setRoute('all');
-                    setTopicTag('全部');
-                    setSourceFilter('');
-                    setDayFilter('');
-                    setKeyword('');
-                    setShowIgnored(false);
-                  }}
-                >
-                  查看全部推荐
+                <button type="button" className="button" onClick={() => selectTab('全部', false)}>
+                  查看全部
                 </button>
                 <button type="button" className="button button-primary" onClick={onImportLink}>
-                  <Link2 size={15} />导入链接
+                  <Link2 size={15} />手动添加链接
                 </button>
               </div>
             </div>
@@ -859,7 +735,7 @@ export function DiscoverPage({
               <h2 className="row">
                 <Flame size={20} className="flame-icon" />AI 热点榜
               </h2>
-              <span className="muted tiny">{hasLiveSnapshot ? 'AIHOT 排名' : '示例榜单'}</span>
+              <span className="muted tiny">{useSeedView ? '示例榜单' : 'AIHOT 排名'}</span>
             </div>
             {renderRankList(false)}
           </div>
@@ -899,7 +775,7 @@ export function DiscoverPage({
           <Modal title="选题线索详情" onClose={() => setDetailCandidate(null)} wide>
             <div className="discover-detail-modal">
               <div className="row wrap-row">
-                <span className={`tag ${isBenefit ? 'tag-warn' : 'tag-blue'}`}>{detailCandidate.topicTag}</span>
+                <span className={`tag ${isBenefit ? 'tag-warn' : 'tag-blue'}`}>{classifyCandidate(detailCandidate).category || '其他'}</span>
                 <span className="muted small">
                   {detailCandidate.source} · {detailCandidate.author} · {detailCandidate.publishedLabel}
                   {detailCandidate.fetchedAt && ` · 抓取于 ${new Date(detailCandidate.fetchedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`}
@@ -975,6 +851,12 @@ export function DiscoverPage({
                   >
                     查看原文 <ExternalLink size={14} />
                   </a>
+                  {onExtractArticle && (
+                    <button type="button" className="button button-small" onClick={() => {
+                      setDetailCandidate(null);
+                      onExtractArticle(detailCandidate, saved);
+                    }}>{saved?.article ? '查看正文' : '提取正文'}</button>
+                  )}
                   <button
                     type="button"
                     className="button button-ghost"
@@ -1050,7 +932,7 @@ export function DiscoverPage({
                 type="button"
                 className="button button-primary button-small"
                 disabled={updating}
-                onClick={() => void refreshAllActiveSources()}
+                onClick={() => updateFeed()}
               >
                 <RefreshCw size={14} className={updatingSource === 'all' ? 'spin' : ''} />
                 {updatingSource === 'all' ? '同步中…' : '同步全部启用源'}
@@ -1085,7 +967,7 @@ export function DiscoverPage({
                           className="button button-small"
                           disabled={updating || isPaused}
                           aria-label={`刷新 ${def.label}`}
-                          onClick={() => void refreshSingleSource(def.id, true)}
+                          onClick={() => updateFeed(def.id)}
                         >
                           <RefreshCw size={13} className={updatingSource === def.id ? 'spin' : ''} />刷新
                         </button>
@@ -1098,10 +980,6 @@ export function DiscoverPage({
                               ? settings.pausedSources.filter((id) => id !== def.id)
                               : [...settings.pausedSources, def.id];
                             persistSettings((curr) => ({ ...curr, pausedSources: nextPaused }));
-                            setSourceStates((prev) => ({
-                              ...prev,
-                              [def.id]: { ...prev[def.id], paused: !isPaused },
-                            }));
                           }}
                         >
                           {isPaused ? <Play size={13} /> : <Pause size={13} />}
@@ -1130,7 +1008,7 @@ export function DiscoverPage({
                 />
               </label>
               <div className="field">
-                <span>为你推荐排序方式（当前历史样本 {forYouResult.sampleCount} 条）</span>
+                <span>今日推荐排序方式（当前历史样本 {forYouResult.sampleCount} 条）</span>
                 <button
                   type="button"
                   className="button"
@@ -1146,11 +1024,14 @@ export function DiscoverPage({
 
             <div className="field">
               <span>已内置精选 RSS / Atom 源（共 {DEFAULT_OFFICIAL_RSS_FEEDS.length} 个，默认启用）</span>
-              {[...DISCOVER_ROUTES.map((item) => ({ id: item.id as string, label: item.label })), { id: 'auto', label: '按标题自动归类' }].map((group) => {
-                const feeds = DEFAULT_OFFICIAL_RSS_FEEDS.filter((feed) => (feed.route ?? 'auto') === group.id);
+              {[
+                { id: 'official', label: '官方博客与产品更新', match: (id: string) => isOfficialRssFeed(id) },
+                { id: 'personal', label: '个人博客与深度专栏（不标官方）', match: (id: string) => !isOfficialRssFeed(id) },
+              ].map((group) => {
+                const feeds = DEFAULT_OFFICIAL_RSS_FEEDS.filter((feed) => group.match(feed.id));
                 if (!feeds.length) return null;
                 return (
-                  <div key={group.id} className="row wrap-row" style={{ marginTop: 4 }}>
+                  <div key={group.id} className="row wrap-row" style={{ marginTop: 6 }}>
                     <small className="muted">{group.label}</small>
                     {feeds.map((feed) => (
                       <span key={feed.id} className="tag" title={feed.url}>
@@ -1275,100 +1156,52 @@ export function DiscoverPage({
       )}
 
       {rankModalOpen && (
-        <Modal title={hasLiveSnapshot ? 'AI 热点榜 · AIHOT' : 'AI 热点榜 · 示例'} onClose={() => setRankModalOpen(false)}>
+        <Modal title={useSeedView ? 'AI 热点榜 · 示例' : 'AI 热点榜 · AIHOT'} onClose={() => setRankModalOpen(false)}>
           {renderRankList(true)}
         </Modal>
       )}
 
       {channelModalOpen && (
-        <Modal title="选择发现频道" onClose={() => setChannelModalOpen(false)}>
+        <Modal title="选择主分类" onClose={() => setChannelModalOpen(false)}>
           <div className="channel-chooser-grid">
-            {DISCOVER_CHANNELS.map((ch) => (
-              <button
-                key={ch}
-                type="button"
-                className={`button ${!showIgnored && channel === ch ? 'button-soft-blue' : ''}`}
-                onClick={() => {
-                  setChannel(ch);
-                  setShowIgnored(false);
-                  setChannelModalOpen(false);
-                }}
-              >
-                {ch}
+            {DISCOVER_TABS.map(name => (
+              <button key={name} type="button" aria-pressed={tab === name}
+                className={`button ${tab === name ? 'button-soft-blue' : ''}`}
+                onClick={() => tab === name ? setChannelModalOpen(false) : selectTab(name)}>
+                {name}
               </button>
             ))}
           </div>
         </Modal>
       )}
 
-      {filterModalOpen && (
-        <Modal title="筛选候选选题" onClose={() => setFilterModalOpen(false)}>
+      {editFilters && (
+        <Modal title="高级筛选" onClose={() => setEditFilters(null)}>
           <div className="capture-form">
-            <label className="field">
-              <span>关键词</span>
-              <input
-                aria-label="发现页关键词"
-                placeholder="搜索标题、作者、创作角度"
-                value={keyword}
-                onChange={(event) => setKeyword(event.target.value)}
-              />
-            </label>
-            <div className="form-grid">
-              <label className="field">
-                <span>信息来源</span>
-                <select
-                  aria-label="信息来源"
-                  value={sourceFilter}
-                  onChange={(event) => setSourceFilter(event.target.value)}
-                >
-                  <option value="">全部来源</option>
-                  {['AIHOT', 'GitHub', 'X', '官方', 'RSS'].map((src) => (
-                    <option key={src} value={src}>{src}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="field">
-                <span>发布时间</span>
-                <select
-                  aria-label="发布时间"
-                  value={dayFilter}
-                  onChange={(event) => setDayFilter(event.target.value)}
-                >
-                  <option value="">全部时间</option>
-                  {['今天', '昨天', '前天'].map((day) => (
-                    <option key={day} value={day}>{day}</option>
-                  ))}
-                </select>
-              </label>
+            <div className="form-grid discover-filter-grid">
+              {([
+                ['source', '信息来源', ['AIHOT', 'GitHub', 'RSS', 'X', '官方']],
+                ['format', '内容形式', FORMATS],
+                ['period', '发布时间', DISCOVER_PERIODS],
+                ['status', '阅读状态', useSeedView ? ['已收藏', '已忽略'] : ['未读', '已读', '已收藏', '已忽略']],
+                ['sort', '排序方式', DISCOVER_SORTS],
+              ] as const).map(([key, label, choices]) => (
+                <label key={key} className="field">
+                  <span>{label}</span>
+                  <select aria-label={label} value={editFilters[key]}
+                    onChange={event => setEditFilters({ ...editFilters, [key]: event.target.value })}>
+                    {key !== 'sort' && <option value="">不限</option>}
+                    {choices.map(choice => <option key={choice}>{choice}</option>)}
+                  </select>
+                </label>
+              ))}
             </div>
-            <label className="field">
-              <span>主题分类</span>
-              <select
-                aria-label="主题分类"
-                value={topicTag}
-                onChange={(event) => setTopicTag(event.target.value as DiscoverTopicTag)}
-              >
-                {DISCOVER_TOPICS.map((tag) => (
-                  <option key={tag} value={tag}>{tag}</option>
-                ))}
-              </select>
-            </label>
+            {tab === '今日推荐' && <p className="quiet-note">指定来源、形式、时间或查看已处理的内容时，将从全部选题中查找。</p>}
+            {editFilters.sort === '热度优先' && <p className="quiet-note">依次展示 AIHOT 榜单、讨论信号、GitHub 星标，其余按发布时间排序。</p>}
             <div className="modal-actions between">
-              <button
-                type="button"
-                className="button button-ghost"
-                onClick={() => {
-                  setKeyword('');
-                  setSourceFilter('');
-                  setDayFilter('');
-                  setTopicTag('全部');
-                }}
-              >
-                重置
-              </button>
-              <button type="button" className="button button-primary" onClick={() => setFilterModalOpen(false)}>
-                应用筛选
-              </button>
+              <button type="button" className="button button-ghost"
+                onClick={() => setEditFilters({ ...DEFAULT_FILTERS, sort: tab === '今日推荐' ? '推荐优先' : '最新优先' })}>重置</button>
+              <button type="button" className="button button-primary" onClick={() => applyFilters(editFilters)}>应用筛选</button>
             </div>
           </div>
         </Modal>

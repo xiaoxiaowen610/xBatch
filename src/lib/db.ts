@@ -1,5 +1,6 @@
 import { entryStore, type Entries } from './routine';
-import { postIdFromUrl, samePostUrl } from './drafts';
+import { normalizeMaterialUrl } from './materials';
+import { newDraft, postIdFromUrl, samePostUrl } from './drafts';
 import type {
   Asset,
   Draft,
@@ -320,6 +321,57 @@ export async function saveDraftLocal(draft: Draft, assets: Asset[], operations: 
     for (const asset of assets) putAssetInWorkingState(ws, asset);
     for (const op of operations) ws.outbox.set(op.operationId, op);
     ws.dirty = true;
+  });
+}
+
+// Commit the selected drafts and any previously unsaved sources in one local revision.
+export async function importShortPosts(
+  topic: string,
+  posts: { title: string; body: string }[],
+  sources: (Omit<Material, 'id' | 'normalizedUrl' | 'createdAt' | 'updatedAt'> & { existingMaterialId?: string })[],
+) {
+  return runTx((ws) => {
+    const key = (body: string) => body.trim().replace(/\s+/g, ' ');
+    const known = new Set([...ws.drafts.values(), ...ws.publications.values()].map(item => key(item.body)));
+    const added = posts.filter(post => {
+      const text = key(post.body);
+      if (!text || known.has(text)) return false;
+      known.add(text);
+      return true;
+    });
+    if (!added.length) return 0;
+
+    const materialIds = new Set<string>();
+    const now = Date.now();
+    for (const { existingMaterialId, ...source } of sources) {
+      const normalizedUrl = normalizeMaterialUrl(source.url);
+      const saved = existingMaterialId ? ws.materials.get(existingMaterialId)
+        : [...ws.materials.values()].find(m => !m.deletedAt && (
+          (normalizedUrl && m.normalizedUrl === normalizedUrl) || (source.discoverId && source.discoverId === m.discoverId)
+        ));
+      if (existingMaterialId && (!saved || saved.deletedAt)) throw new Error('来源已移除，请重新选择素材。');
+      if (saved) {
+        if (existingMaterialId && normalizeMaterialUrl(saved.url) !== normalizedUrl) {
+          throw new Error('来源链接已变更，请重新选择素材。');
+        }
+        materialIds.add(saved.id);
+        continue;
+      }
+      const id = crypto.randomUUID();
+      const createdAt = new Date(now).toISOString();
+      ws.materials.set(id, { ...source, id, normalizedUrl, createdAt, updatedAt: createdAt });
+      materialIds.add(id);
+    }
+    for (const [index, post] of added.entries()) {
+      const draft = newDraft();
+      ws.drafts.set(draft.id, {
+        ...draft, title: post.title.trim(), body: post.body.trim(), topic,
+        updatedAt: new Date(now - index).toISOString(),
+        ...(materialIds.size ? { materialIds: [...materialIds] } : {}),
+      });
+    }
+    ws.dirty = true;
+    return added.length;
   });
 }
 
@@ -948,6 +1000,13 @@ export async function setMeta(key: string, value: string) {
   await runTx((ws) => {
     ws.meta.set(key, value);
     ws.dirty = true;
+  });
+}
+
+export async function getMetaValues(keys: string[]) {
+  return withClientLock(async () => {
+    const { meta } = await activeStore().readState();
+    return keys.map(key => meta[key]);
   });
 }
 

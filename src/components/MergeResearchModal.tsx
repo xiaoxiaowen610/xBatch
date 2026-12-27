@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { AlertTriangle, ArrowRight, ExternalLink, FolderPlus } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ExternalLink, FolderPlus, Sparkles } from 'lucide-react';
 import { Modal } from './Modal';
 import { benefitStatusLabel, TOPIC_SECTIONS } from '../lib/materials';
-import type { BenefitDetails, MaterialCategory, TopicSection, XResearchNote } from '../types';
+import type { BenefitDetails, Material, MaterialCategory, TopicSection, XResearchNote } from '../types';
 
 export interface MergeableSourceItem {
   key: string;
@@ -18,10 +18,13 @@ export interface MergeableSourceItem {
   assetIds: string[];
   benefit?: BenefitDetails;
   xResearch?: XResearchNote;
+  article?: Material['article'];
+  relatedSources?: Material['relatedSources'];
 }
 
 interface MergeResearchModalProps {
   items: MergeableSourceItem[];
+  onOpenAi?: (params: { items: MergeableSourceItem[]; topicTitle: string; personalAddition: string }) => void;
   onSaveAsTopic: (params: {
     topicTitle: string;
     personalAddition: string;
@@ -37,7 +40,7 @@ interface MergeResearchModalProps {
   onClose: () => void;
 }
 
-export function MergeResearchModal({ items, onSaveAsTopic, onMergeAndDraft, onClose }: MergeResearchModalProps) {
+export function MergeResearchModal({ items, onSaveAsTopic, onMergeAndDraft, onOpenAi, onClose }: MergeResearchModalProps) {
   const [topicTitle, setTopicTitle] = useState(() => items[0]?.topicTag || items[0]?.title || '');
   const [personalAddition, setPersonalAddition] = useState('');
   const [common, setCommon] = useState('');
@@ -50,7 +53,7 @@ export function MergeResearchModal({ items, onSaveAsTopic, onMergeAndDraft, onCl
   const singleSourceWarning = items.length >= 2 && distinctSources.size < items.length;
   const sharedTag = items[0]?.topicTag && items.every((item) => item.topicTag === items[0].topicTag) ? items[0].topicTag : '';
 
-  const submit = async (mode: 'topic' | 'draft') => {
+  const submit = async (mode: 'topic' | 'draft' | 'ai') => {
     if (!topicTitle.trim()) {
       setError('请先填写合并后的选题名称。');
       return;
@@ -68,7 +71,8 @@ export function MergeResearchModal({ items, onSaveAsTopic, onMergeAndDraft, onCl
         section,
         items,
       };
-      if (mode === 'topic') await onSaveAsTopic(payload);
+      if (mode === 'ai') onOpenAi?.(payload);
+      else if (mode === 'topic') await onSaveAsTopic(payload);
       else await onMergeAndDraft(payload);
       onClose();
     } catch (reason) {
@@ -169,6 +173,11 @@ export function MergeResearchModal({ items, onSaveAsTopic, onMergeAndDraft, onCl
             取消
           </button>
           <div className="row">
+            {onOpenAi && (
+              <button type="button" className="button" disabled={submitting} onClick={() => void submit('ai')}>
+                <Sparkles size={15} />AI 起稿
+              </button>
+            )}
             <button
               type="button"
               className="button"

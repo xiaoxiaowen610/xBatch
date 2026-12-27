@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import type {
   Asset,
@@ -118,6 +119,16 @@ function ensureInsideDir(parentDir: string, targetFile: string) {
   return resolvedTarget;
 }
 
+function articleFileName(id: string) {
+  const stem = /^[a-zA-Z0-9_-]{1,80}$/.test(id) ? id : createHash('sha256').update(id).digest('hex');
+  return `${stem}.md`;
+}
+
+function articleMarkdown(article: NonNullable<Material['article']>) {
+  const title = article.title.replace(/\s+/g, ' ').replace(/</g, '&lt;').replace(/[\\\[\]]/g, '\\$&');
+  return [`# ${title}`, '', `原文：${article.url}`, '', `保存时间：${article.fetchedAt}`, '', article.markdown, ''].join('\n');
+}
+
 async function syncReadableMarkdownMirrors(
   dataDir: string,
   prev: DiskWorkspaceState,
@@ -218,6 +229,9 @@ async function syncReadableMarkdownMirrors(
   ) {
     const activeMaterials = next.materials.filter((m) => !m.deletedAt);
     const activeTopics = next.topics.filter((t) => !t.deletedAt);
+    const articlesDir = join(dataDir, 'articles');
+    const previousArticles = new Map(prev.materials.filter((m) => m.article && !m.deletedAt).map((m) => [m.id, m.article!]));
+    if (activeMaterials.some((m) => m.article)) await mkdir(articlesDir, { recursive: true });
     const lines: string[] = [
       '# X Batch 本地灵感与选题汇总',
       '',
@@ -238,9 +252,23 @@ async function syncReadableMarkdownMirrors(
         lines.push(`### ${mat.title}`);
         lines.push(`- 分类：${mat.category} · 来源：${mat.author || mat.source || '随手记'}${mat.topicTag ? ` · 选题：${mat.topicTag}` : ''}`);
         if (mat.url) lines.push(`- 链接：${mat.url}`);
+        if (mat.article) {
+          const file = articleFileName(mat.id);
+          const path = join(articlesDir, file);
+          if (JSON.stringify(previousArticles.get(mat.id)) !== JSON.stringify(mat.article) || !existsSync(path)) {
+            await writeFile(path, articleMarkdown(mat.article), 'utf8');
+          }
+          previousArticles.delete(mat.id);
+          lines.push(`- [查看本地正文](articles/${file})`);
+        }
         if (mat.body) lines.push('', mat.body);
         lines.push('');
       }
+    }
+    // Remove only unchanged mirrors of previously stored articles, never arbitrary Markdown.
+    for (const [id, article] of previousArticles) {
+      const path = join(articlesDir, articleFileName(id));
+      if (await readFile(path, 'utf8').catch(() => null) === articleMarkdown(article)) await unlink(path);
     }
     await writeFile(join(dataDir, 'ideas.md'), lines.join('\n'), 'utf8');
   }

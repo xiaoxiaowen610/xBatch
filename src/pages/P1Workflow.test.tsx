@@ -12,6 +12,7 @@ describe('P1 发现页、灵感库与选题合并验收闭环', () => {
   it('收藏工具更新后补充 3 条 X 帖子与 1 张实测截图，多选合并成带出处的草稿', async () => {
     render(<App />);
     expect(await screen.findByRole('heading', { name: '发现' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查看示例' }));
     expect(screen.getByText('今日精选 · 12 条')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'AI 热点榜' })).toBeInTheDocument();
 
@@ -67,6 +68,7 @@ describe('P1 发现页、灵感库与选题合并验收闭环', () => {
     render(<App />);
     expect(await screen.findByRole('heading', { name: '发现' })).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('button', { name: '查看示例' }));
     fireEvent.click(screen.getByRole('button', { name: '导入链接' }));
     fireEvent.change(await screen.findByLabelText('想法和链接'), {
       target: { value: '我的原始深度笔记\n值得长期保留的判断\nhttps://github.com/microsoft/markitdown?utm_source=x' },

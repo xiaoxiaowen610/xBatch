@@ -1,3 +1,4 @@
+import { classifyCandidate, MAIN_CATEGORIES, type DiscoverFormat } from './discoverClassification';
 import { isBenefitExpired, normalizeMaterialUrl } from './materials';
 import type { BenefitDetails, Material, MaterialCategory } from '../types';
 
@@ -24,7 +25,8 @@ export type DiscoverTopicTag =
 export type QuotaBucket = 'ai_hot' | 'coding_tools' | 'github_oss' | 'benefit' | 'tutorial_prompt';
 
 export type DiscoverRoute = 'agent' | 'video' | 'indie' | 'growth';
-export type DiscoverRouteFilter = 'all' | DiscoverRoute;
+export const DISCOVER_TABS = ['今日推荐', '全部', ...MAIN_CATEGORIES] as const;
+export type DiscoverTab = typeof DISCOVER_TABS[number];
 
 export const DISCOVER_ROUTES: { id: DiscoverRoute; label: string; hint: string }[] = [
   { id: 'agent', label: '模型与 Agent', hint: '拆解大模型、Agent 与 Skills' },
@@ -51,6 +53,7 @@ export interface DiscoverCandidate {
   category: MaterialCategory;
   topicTag: Exclude<DiscoverTopicTag, '全部'>;
   publishedLabel: string;
+  publishedAt?: string;
   dayGroup: '今天' | '昨天' | '前天' | '其他日期';
   fetchedAt: string;
   heat?: number;
@@ -74,63 +77,6 @@ export interface HotRankEntry {
   heat: number;
   url: string;
 }
-
-const VIDEO_PATTERN = /视频|Sora|Veo|分镜|ComfyUI|Runway|Kling|可灵|Seedance|Midjourney|生图|绘图|图像生成|配音|ElevenLabs|video generation|text-to-video|image generation/i;
-const GROWTH_PATTERN = /增长|营销|涨粉|流量|运营|内容分发|SEO|growth|marketing|newsletter|audience|distribution|retention/i;
-const INDIE_PATTERN = /独立开发|变现|出海|SaaS|MVP|side project|indie|founder|startup|创业|上线产品|Product Hunt/i;
-
-export function routeOfCandidate(candidate: Pick<DiscoverCandidate, 'route' | 'title' | 'summary' | 'topicTag'>): DiscoverRoute {
-  if (candidate.route) return candidate.route;
-  const text = `${candidate.title} ${candidate.summary}`;
-  if (VIDEO_PATTERN.test(text)) return 'video';
-  if (GROWTH_PATTERN.test(text)) return 'growth';
-  if (INDIE_PATTERN.test(text)) return 'indie';
-  if (candidate.topicTag === '视频制作' || candidate.topicTag === '绘图') return 'video';
-  if (candidate.topicTag === '建站') return 'indie';
-  if (candidate.topicTag === '写作') return 'growth';
-  return 'agent';
-}
-
-export function countByRoute(candidates: DiscoverCandidate[]): Record<DiscoverRoute, number> {
-  const counts: Record<DiscoverRoute, number> = { agent: 0, video: 0, indie: 0, growth: 0 };
-  const seenEvents = new Set<string>();
-  for (const item of candidates) {
-    if (seenEvents.has(item.eventId)) continue;
-    seenEvents.add(item.eventId);
-    counts[routeOfCandidate(item)] += 1;
-  }
-  return counts;
-}
-
-export const DISCOVER_CHANNELS: DiscoverChannel[] = [
-  '为你推荐',
-  'AI 热点',
-  'X 社区',
-  '开源项目',
-  '福利资源',
-  '实用教程',
-  '提示词',
-  '官方更新',
-];
-
-export const DISCOVER_TOPICS: DiscoverTopicTag[] = [
-  '全部',
-  'AI 编程',
-  '模型',
-  '视频制作',
-  '绘图',
-  '写作',
-  '建站',
-  '效率工具',
-];
-
-const DAILY_QUOTA: Record<QuotaBucket, number> = {
-  ai_hot: 3,
-  coding_tools: 3,
-  github_oss: 2,
-  benefit: 2,
-  tutorial_prompt: 2,
-};
 
 const SEED_TIME = '2026-12-26T20:00:00.000Z';
 
@@ -279,7 +225,7 @@ export const SEED_DISCOVER_CANDIDATES: DiscoverCandidate[] = [
     url: 'https://aihot.news/items/mjqlt5wvlnw062gh2qn5xq126',
     source: 'AIHOT',
     author: 'OpenRouter',
-    category: 'tutorial',
+    category: 'link',
     topicTag: '模型',
     publishedLabel: '3 小时前',
     dayGroup: '今天',
@@ -367,7 +313,7 @@ export const SEED_DISCOVER_CANDIDATES: DiscoverCandidate[] = [
     url: 'https://github.blog/changelog/feed/',
     source: 'RSS',
     author: 'GitHub Changelog',
-    category: 'tutorial',
+    category: 'link',
     topicTag: 'AI 编程',
     publishedLabel: '昨天',
     dayGroup: '昨天',
@@ -438,6 +384,14 @@ export const SEED_DISCOVER_CANDIDATES: DiscoverCandidate[] = [
     dayGroup: '昨天',
     artKind: 'x_post',
   }),
+  seedCandidate({
+    id: 'indie-landing', eventId: 'evt-indie-landing', bucket: 'tutorial_prompt',
+    channels: ['实用教程'], title: '独立开发复盘：上线 SaaS 前怎样验证需求？',
+    shortTitle: '用落地页验证需求', summary: '创建一个落地页，收集愿意参加试用的读者反馈。',
+    angle: '对比访谈和试用报名，列出值得优先开发的功能。', query: 'SaaS MVP',
+    url: 'https://example.org/saas-mvp', source: 'RSS', author: '独立开发示例',
+    category: 'link', topicTag: '建站', publishedLabel: '昨天', dayGroup: '昨天', artKind: 'code',
+  }),
 ];
 
 export function buildHotRankList(candidates: DiscoverCandidate[]): HotRankEntry[] {
@@ -462,17 +416,70 @@ export function buildHotRankList(candidates: DiscoverCandidate[]): HotRankEntry[
   return ranked;
 }
 
-export interface DiscoverFilterOptions {
-  channel: DiscoverChannel;
-  route?: DiscoverRouteFilter;
-  topicTag: DiscoverTopicTag;
-  source: string;
-  dayGroup: string;
+export const DISCOVER_PERIODS = ['今天', '近 24 小时', '近 3 天', '近 7 天'] as const;
+export const DISCOVER_SORTS = ['最新优先', '热度优先', '推荐优先'] as const;
+export interface DiscoverFilters {
+  source: DiscoverCandidate['source'] | '';
+  format: DiscoverFormat | '';
+  period: typeof DISCOVER_PERIODS[number] | '';
+  status: '未读' | '已读' | '已收藏' | '已忽略' | '';
+  sort: typeof DISCOVER_SORTS[number];
+}
+
+export const DEFAULT_FILTERS: DiscoverFilters = {
+  source: '', format: '', period: '', status: '', sort: '最新优先',
+};
+
+interface DiscoverFilterOptions {
+  tab: DiscoverTab;
+  filters: DiscoverFilters;
   keyword: string;
-  showIgnored: boolean;
   mutedIds: ReadonlySet<string>;
   savedMaterials: Material[];
+  recommended: DiscoverCandidate[];
   now?: Date;
+}
+
+// Real feeds supply ISO timestamps. Demo entries have only relative display labels.
+function publicationTime(item: DiscoverCandidate, now: Date) {
+  if (item.publishedAt) return Date.parse(item.publishedAt);
+  const relative = item.publishedLabel.match(/^(\d+) (分钟|小时)前$/);
+  if (relative) return now.getTime() - Number(relative[1]) * (relative[2] === '小时' ? 3600000 : 60000);
+  const days = ['今天', '昨天', '前天'].indexOf(item.dayGroup);
+  if (days < 0) return NaN;
+  const date = new Date(now);
+  date.setDate(date.getDate() - days);
+  return date.getTime();
+}
+
+function matchesSource(item: DiscoverCandidate, source: DiscoverFilters['source']) {
+  if (!source || source === item.source) return true;
+  if (source === '官方' && item.channels.includes('官方更新')) return true;
+  if (source === 'X' && item.channels.includes('X 社区')) return true;
+  return item.relatedSources?.some(s => s.source === source);
+}
+
+export const RECOMMEND_SECTIONS = [
+  { name: '今日热点', subtitle: '适合快速跟进' },
+  { name: '实用干货', subtitle: '适合直接分享' },
+  { name: '深度选题', subtitle: '适合晚间研究' },
+] as const;
+
+export type RecommendSectionName = typeof RECOMMEND_SECTIONS[number]['name'];
+
+export function recommendationSection(item: DiscoverCandidate): RecommendSectionName {
+  const { category, format } = classifyCandidate(item);
+  if (
+    item.rank
+    || (item.bucket === 'ai_hot' && (item.heat ?? 0) >= 85)
+    || format === '新闻'
+    || (category === 'AI 动态' && format !== '经验分享' && format !== '开源项目' && (item.heat ?? 0) >= 80)
+  ) {
+    return '今日热点';
+  }
+  if ((item.aggregatedCount ?? 1) > 1 || format === '经验分享') return '深度选题';
+  if (category === '福利资源' || (format && ['教程', '开源项目', '工具', '提示词'].includes(format))) return '实用干货';
+  return '深度选题';
 }
 
 export function selectDiscoverCandidates(
@@ -488,80 +495,49 @@ export function selectDiscoverCandidates(
     if (material.discoverId) savedByDiscoverId.set(material.discoverId, material);
   }
 
-  const isCandidateExpired = (candidate: DiscoverCandidate) => {
-    const saved = savedByDiscoverId.get(candidate.id) || (candidate.normalizedUrl ? savedByUrl.get(candidate.normalizedUrl) : undefined);
-    if (saved && isBenefitExpired(saved, now)) return true;
-    return isBenefitExpired({ category: candidate.category, benefit: candidate.benefit }, now);
-  };
-
-  // Deduplicate raw pool by id + normalizedUrl first
-  const deduped: DiscoverCandidate[] = [];
-  const seenUrls = new Set<string>();
-  const seenIds = new Set<string>();
-  for (const item of allCandidates) {
-    if (seenIds.has(item.id)) continue;
-    if (item.normalizedUrl && seenUrls.has(item.normalizedUrl)) continue;
-    seenIds.add(item.id);
-    if (item.normalizedUrl) seenUrls.add(item.normalizedUrl);
-    deduped.push(item);
-  }
-
-  const routeActive = options.route !== undefined && options.route !== 'all';
-  let pool: DiscoverCandidate[];
-  if (options.showIgnored) {
-    pool = deduped.filter((item) => options.mutedIds.has(item.id) && !isCandidateExpired(item));
-  } else if (options.channel === '为你推荐' && routeActive) {
-    // Manually chosen route lists every live item of that route (one per event) instead of the 12-slot daily quota
-    const usedEvents = new Set<string>();
-    pool = deduped.filter((item) => {
-      if (options.mutedIds.has(item.id) || isCandidateExpired(item)) return false;
-      if (usedEvents.has(item.eventId)) return false;
-      usedEvents.add(item.eventId);
-      return true;
-    });
-  } else if (options.channel === '为你推荐') {
-    // Enforce daily 12-item target (3+3+2+2+2), 1 slot per event, NO backfilling for ignored or expired items
-    const usedEvents = new Set<string>();
-    const counts: Record<QuotaBucket, number> = {
-      ai_hot: 0,
-      coding_tools: 0,
-      github_oss: 0,
-      benefit: 0,
-      tutorial_prompt: 0,
-    };
-    const dailySlots: DiscoverCandidate[] = [];
-    for (const item of deduped) {
-      if (usedEvents.has(item.eventId)) continue;
-      if (counts[item.bucket] >= DAILY_QUOTA[item.bucket]) continue;
-      usedEvents.add(item.eventId);
-      counts[item.bucket] += 1;
-      dailySlots.push(item);
-    }
-    pool = dailySlots.filter((item) => !options.mutedIds.has(item.id) && !isCandidateExpired(item));
-  } else {
-    const channelName = options.channel;
-    const usedEvents = new Set<string>();
-    pool = deduped.filter((item) => {
-      if (options.mutedIds.has(item.id) || isCandidateExpired(item)) return false;
-      if (!item.channels.includes(channelName)) return false;
-      if (usedEvents.has(item.eventId)) return false;
-      usedEvents.add(item.eventId);
-      return true;
-    });
-  }
-
+  const { tab, filters, recommended } = options;
   const keyword = options.keyword.trim().toLowerCase();
-  return pool.filter((item) => {
-    if (routeActive && routeOfCandidate(item) !== options.route) return false;
-    if (options.topicTag !== '全部' && item.topicTag !== options.topicTag) return false;
-    if (options.source && item.source !== options.source) return false;
-    if (options.dayGroup && item.dayGroup !== options.dayGroup) return false;
+  const cutoff = filters.period === '今天'
+    ? new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+    : now.getTime() - (filters.period === '近 24 小时' ? 1 : filters.period === '近 3 天' ? 3 : 7) * 86400000;
+  const seenEvents = new Set<string>();
+  const seenUrls = new Set<string>();
+  const pool = tab === '今日推荐' ? recommended : allCandidates;
+  const matches = pool.filter(item => {
+    const saved = savedByDiscoverId.get(item.id) || savedByUrl.get(item.normalizedUrl);
+    if (options.mutedIds.has(item.id) !== (filters.status === '已忽略')) return false;
+    if (filters.status === '已收藏' && !saved) return false;
+    if (isBenefitExpired(item, now) || (saved && isBenefitExpired(saved, now))) return false;
+    if (!matchesSource(item, filters.source)) return false;
+    if (filters.period) {
+      const time = publicationTime(item, now);
+      if (!Number.isFinite(time) || time < cutoff || time > now.getTime()) return false;
+    }
+    const { category, format, tags } = classifyCandidate(item);
+    if (tab !== '全部' && tab !== '今日推荐' && tab !== category) return false;
+    if (filters.format && format !== filters.format) return false;
     if (keyword) {
-      const haystack = [item.title, item.shortTitle, item.summary, item.excerpt, item.angle, item.query, item.author, item.topicTag]
-        .join(' ')
-        .toLowerCase();
+      const haystack = [item.title, item.shortTitle, item.summary, item.excerpt, item.angle, item.query,
+        item.author, item.source, category, format, ...tags].join(' ').toLowerCase();
       if (!haystack.includes(keyword)) return false;
     }
+    if (seenEvents.has(item.eventId) || (item.normalizedUrl && seenUrls.has(item.normalizedUrl))) return false;
+    seenEvents.add(item.eventId);
+    seenUrls.add(item.normalizedUrl);
     return true;
   });
+
+  const latest = (item: DiscoverCandidate) => publicationTime(item, now) || 0;
+  const byTime = (a: DiscoverCandidate, b: DiscoverCandidate) => latest(b) - latest(a);
+  if (filters.sort === '最新优先') return matches.sort(byTime);
+  if (filters.sort === '热度优先') {
+    // Keep AIHOT ranks, discussion signals and GitHub stars in separate groups.
+    const tier = (item: DiscoverCandidate) => item.rank ? 0 : item.heat != null || item.signalUnit === '信号' ? 1
+      : item.signalUnit === '星标' ? 2 : 3;
+    return matches.sort((a, b) => tier(a) - tier(b) || (a.rank ?? 0) - (b.rank ?? 0)
+      || (b.heat ?? b.signalValue ?? 0) - (a.heat ?? a.signalValue ?? 0) || byTime(a, b));
+  }
+  if (tab === '今日推荐') return matches;
+  const order = new Map(recommended.map((item, index) => [item.id, index]));
+  return matches.sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity) || byTime(a, b));
 }
