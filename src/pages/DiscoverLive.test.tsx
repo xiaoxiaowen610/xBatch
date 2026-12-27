@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { setMeta } from '../lib/db';
-import { SUBSCRIPTION_META_KEY } from '../lib/subscription';
+import { ALL_SUBSCRIPTION_SOURCE_IDS, SUBSCRIPTION_META_KEY } from '../lib/subscription';
 import { DiscoverPage } from './DiscoverPage';
 
 it('主动读取后整批替换示例，异常时仍有手工入口和清晰的来源标识', async () => {
@@ -12,7 +12,7 @@ it('主动读取后整批替换示例，异常时仍有手工入口和清晰的�
   };
   await setMeta(
     SUBSCRIPTION_META_KEY,
-    JSON.stringify({ pausedSources: ['hacker_news', 'huggingface_trending', 'github_projects', 'official_releases', 'official_rss'] }),
+    JSON.stringify({ pausedSources: ALL_SUBSCRIPTION_SOURCE_IDS.filter((id) => id !== 'aihot') }),
   );
   const get = vi.fn(async () => Response.json({ hot: [], selected: [raw], fetchedAt: Date.now(), expiresAt: Date.now() + 60_000 }));
   vi.stubGlobal('fetch', get);

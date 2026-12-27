@@ -234,6 +234,7 @@ export function DiscoverPage({
       'hacker_news',
       'github_projects',
       'huggingface_trending',
+      'product_hunt',
       'aihot',
       'official_releases',
       'official_rss',
@@ -280,9 +281,11 @@ export function DiscoverPage({
               ? 'HuggingFace'
               : def.id === 'github_projects'
                 ? 'GitHub'
-                : def.id === 'official_releases'
-                  ? '官方版本'
-                  : 'RSS'
+                : def.id === 'product_hunt'
+                  ? 'ProductHunt'
+                  : def.id === 'official_releases'
+                    ? '官方版本'
+                    : 'RSS'
       ));
     return names.join(' + ') || '实时信源';
   }, [hasLiveSnapshot, sourceStates, updatingSource, useSeedView]);
@@ -420,16 +423,23 @@ export function DiscoverPage({
             }}
           >
             <em className={entry.rank <= 3 ? `rank-top-${entry.rank}` : ''}>{entry.rank}</em>
-            <span>{entry.title}</span>
-            <small>{entry.heat}</small>
+            <span>
+              {entry.sourceLabel && <b className="rank-source-pill">{entry.sourceLabel}</b>}
+              {entry.title}
+            </span>
+            <small>{entry.metricLabel || entry.heat}</small>
           </button>
         ))}
       </div>
       <div className="discover-rank-foot between">
-        <span>{useSeedView ? '示例热度' : '讨论信号数'} · 非 X 曝光</span>
-        <a href="https://aihot.news/hot" target="_blank" rel="noopener noreferrer" className="origin-link">
-          AIHOT <ExternalLink size={12} />
-        </a>
+        <span>{useSeedView ? '示例热度 · 非 X 曝光' : 'HN · GitHub · HF · PH 综合流速'}</span>
+        {useSeedView ? (
+          <a href="https://aihot.news/hot" target="_blank" rel="noopener noreferrer" className="origin-link">
+            AIHOT <ExternalLink size={12} />
+          </a>
+        ) : (
+          <span className="muted tiny">非 X 曝光</span>
+        )}
       </div>
     </>
   );
@@ -901,9 +911,9 @@ export function DiscoverPage({
           <div className="panel discover-rank-panel">
             <div className="between">
               <h2 className="row">
-                <Flame size={20} className="flame-icon" />AI 热点榜
+                <Flame size={20} className="flame-icon" />{useSeedView ? 'AI 热点榜' : '全网飙升 Top 10'}
               </h2>
-              <span className="muted tiny">{useSeedView ? '示例榜单' : 'AIHOT 排名'}</span>
+              <span className="muted tiny">{useSeedView ? '示例榜单' : '跨源实时流速'}</span>
             </div>
             {renderRankList(false)}
           </div>
@@ -1324,7 +1334,7 @@ export function DiscoverPage({
       )}
 
       {rankModalOpen && (
-        <Modal title={useSeedView ? 'AI 热点榜 · 示例' : 'AI 热点榜 · AIHOT'} onClose={() => setRankModalOpen(false)}>
+        <Modal title={useSeedView ? 'AI 热点榜 · 示例' : '全网飙升 Top 10 · 跨源流速'} onClose={() => setRankModalOpen(false)}>
           {renderRankList(true)}
         </Modal>
       )}
@@ -1348,7 +1358,7 @@ export function DiscoverPage({
           <div className="capture-form">
             <div className="form-grid discover-filter-grid">
               {([
-                ['source', '信息来源', ['AIHOT', 'HN', 'HuggingFace', 'GitHub', 'RSS', 'X', '官方']],
+                ['source', '信息来源', ['HN', 'GitHub', 'HuggingFace', 'ProductHunt', 'AIHOT', 'RSS', 'X', '官方']],
                 ['format', '内容形式', FORMATS],
                 ['period', '发布时间', DISCOVER_PERIODS],
                 ['status', '阅读状态', useSeedView ? ['已收藏', '已忽略'] : ['未读', '已读', '已收藏', '已忽略']],

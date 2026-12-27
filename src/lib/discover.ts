@@ -48,7 +48,7 @@ export interface DiscoverCandidate {
   query: string;
   url: string;
   normalizedUrl: string;
-  source: 'AIHOT' | 'GitHub' | 'HN' | 'HuggingFace' | 'X' | '官方' | 'RSS';
+  source: 'AIHOT' | 'GitHub' | 'HN' | 'HuggingFace' | 'ProductHunt' | 'X' | '官方' | 'RSS';
   author: string;
   category: MaterialCategory;
   topicTag: Exclude<DiscoverTopicTag, '全部'>;
@@ -78,6 +78,8 @@ export interface HotRankEntry {
   title: string;
   heat: number;
   url: string;
+  sourceLabel?: string;
+  metricLabel?: string;
 }
 
 const SEED_TIME = '2026-12-26T20:00:00.000Z';
@@ -396,9 +398,52 @@ export const SEED_DISCOVER_CANDIDATES: DiscoverCandidate[] = [
   }),
 ];
 
+function compactSourceTag(source: DiscoverCandidate['source']): string {
+  if (source === 'HuggingFace') return 'HF';
+  if (source === 'ProductHunt') return 'PH';
+  return source;
+}
+
 export function buildHotRankList(candidates: DiscoverCandidate[]): HotRankEntry[] {
   const seenEvents = new Set<string>();
   const ranked: HotRankEntry[] = [];
+  const hasVelocitySignals = candidates.some((item) => typeof item.risingScore === 'number');
+
+  if (hasVelocitySignals) {
+    const scoreOf = (item: DiscoverCandidate) => {
+      const base =
+        item.risingScore
+        ?? (item.rank ? Math.max(10, 95 - item.rank * 7) : item.heat ? Math.min(80, item.heat) : 0);
+      const surge = isMaterialSurge(item.growthLabel) ? 40 : 0;
+      const fresh = item.dayGroup === '今天' ? 18 : item.dayGroup === '昨天' ? 6 : 0;
+      return base + surge + fresh;
+    };
+    const sorted = [...candidates]
+      .filter((item) => typeof item.risingScore === 'number' || typeof item.heat === 'number')
+      .sort((a, b) => scoreOf(b) - scoreOf(a));
+
+    const sourceCounts = new Map<string, number>();
+    for (const item of sorted) {
+      if (seenEvents.has(item.eventId)) continue;
+      const srcCount = sourceCounts.get(item.source) || 0;
+      if (srcCount >= 4 && sorted.length > 10) continue;
+      seenEvents.add(item.eventId);
+      sourceCounts.set(item.source, srcCount + 1);
+      ranked.push({
+        rank: ranked.length + 1,
+        candidateId: item.id,
+        eventId: item.eventId,
+        title: item.shortTitle || item.title,
+        heat: Math.round(item.risingScore ?? item.heat ?? 0),
+        url: item.url,
+        sourceLabel: compactSourceTag(item.source),
+        metricLabel: item.velocityLabel?.replace(/^[⚡🔥🚀]\s*/u, '') || (item.heat ? `${item.heat} 热度` : undefined),
+      });
+      if (ranked.length >= 10) break;
+    }
+    return ranked;
+  }
+
   const sorted = [...candidates]
     .filter((item) => typeof item.heat === 'number')
     .sort((a, b) => a.rank && b.rank ? a.rank - b.rank : (b.heat || 0) - (a.heat || 0));

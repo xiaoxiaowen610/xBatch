@@ -321,3 +321,174 @@ export async function loadHuggingFaceTrending(now = new Date()): Promise<Discove
   }
   return merged.slice(0, 12);
 }
+
+const PRODUCT_HUNT_FEED_URL = 'https://www.producthunt.com/feed';
+const PRODUCT_HUNT_RSS2JSON_URL =
+  'https://api.rss2json.com/v1/api.json?rss_url=https%3A%2F%2Fwww.producthunt.com%2Ffeed';
+
+interface RawPhEntry {
+  id: string;
+  title: string;
+  tagline: string;
+  url: string;
+  author: string;
+  publishedRaw: string;
+}
+
+function cleanProductHuntTagline(rawHtml: string): string {
+  const withoutLinks = rawHtml.replace(/<p>\s*<a\b[\s\S]*?<\/p>/gi, ' ');
+  return withoutLinks
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\bDiscussion\s*\|\s*Link\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 220);
+}
+
+function parseProductHuntAtom(xmlText: string): RawPhEntry[] {
+  if (typeof DOMParser === 'undefined') return [];
+  const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
+  if (doc.querySelector('parsererror')) return [];
+  const entries = Array.from(doc.querySelectorAll('entry'));
+  return entries.map((node) => {
+    const id = node.querySelector('id')?.textContent?.trim() || '';
+    const title = node.querySelector('title')?.textContent?.trim() || '';
+    const link =
+      node.querySelector('link[rel="alternate"]')?.getAttribute('href')?.trim()
+      || node.querySelector('link')?.getAttribute('href')?.trim()
+      || '';
+    const author = node.querySelector('author > name')?.textContent?.trim() || 'Product Hunt Maker';
+    const publishedRaw =
+      node.querySelector('published')?.textContent?.trim()
+      || node.querySelector('updated')?.textContent?.trim()
+      || '';
+    const rawContent =
+      node.querySelector('content')?.textContent
+      || node.querySelector('summary')?.textContent
+      || '';
+    return {
+      id,
+      title,
+      tagline: cleanProductHuntTagline(rawContent),
+      url: link,
+      author,
+      publishedRaw,
+    };
+  });
+}
+
+function parseProductHuntJson(payload: unknown): RawPhEntry[] {
+  if (!payload || typeof payload !== 'object') return [];
+  const items = (payload as { items?: unknown }).items;
+  if (!Array.isArray(items)) return [];
+  return items.map((row) => {
+    const item = row as Record<string, unknown>;
+    const rawDate = typeof item.pubDate === 'string' ? item.pubDate.trim() : '';
+    const isoLike = rawDate && !rawDate.includes('T') ? rawDate.replace(' ', 'T') + 'Z' : rawDate;
+    return {
+      id: typeof item.guid === 'string' ? item.guid.trim() : '',
+      title: typeof item.title === 'string' ? item.title.trim() : '',
+      tagline: cleanProductHuntTagline(
+        typeof item.description === 'string'
+          ? item.description
+          : typeof item.content === 'string'
+            ? item.content
+            : '',
+      ),
+      url: typeof item.link === 'string' ? item.link.trim() : '',
+      author: typeof item.author === 'string' && item.author.trim() ? item.author.trim() : 'Product Hunt Maker',
+      publishedRaw: isoLike,
+    };
+  });
+}
+
+export async function loadProductHuntDaily(now = new Date()): Promise<DiscoverCandidate[]> {
+  const preferLocalProxy =
+    typeof window !== 'undefined'
+    && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+  let rawEntries: RawPhEntry[] = [];
+  if (preferLocalProxy) {
+    const res = await fetch(`/__xbatch_rss?url=${encodeURIComponent(PRODUCT_HUNT_FEED_URL)}`, {
+      headers: { 'X-XBatch-Local': '1' },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.ok) {
+      rawEntries = parseProductHuntAtom(await res.text());
+    } else if (res.status === 404) {
+      rawEntries = parseProductHuntJson(await fetchJson(PRODUCT_HUNT_RSS2JSON_URL));
+    } else {
+      throw new Error(`Product Hunt 新品拉取失败（HTTP ${res.status}）。`);
+    }
+  } else {
+    rawEntries = parseProductHuntJson(await fetchJson(PRODUCT_HUNT_RSS2JSON_URL));
+  }
+
+  const seenUrls = new Set<string>();
+  const candidates: DiscoverCandidate[] = [];
+
+  for (let index = 0; index < rawEntries.length; index += 1) {
+    const entry = rawEntries[index];
+    const url = safeHttpUrl(entry.url);
+    const normalizedUrl = normalizeMaterialUrl(url);
+    if (!entry.title || !url || !normalizedUrl || seenUrls.has(normalizedUrl)) continue;
+    const parsedDate = new Date(entry.publishedRaw);
+    const meta = Number.isFinite(parsedDate.getTime()) ? dateMeta(parsedDate, now) : undefined;
+    if (!meta || meta.ageHours > 7 * 24) continue;
+    seenUrls.add(normalizedUrl);
+
+    const combined = `${entry.title} ${entry.tagline}`;
+    const isAiOrDev = AI_OR_INDIE_SIGNAL.test(combined);
+    const isVideoOrImage = /\b(video|image|flux|sora|veo|comfyui|diffusion|audio|voice|podcast|editor|design)\b/i.test(combined);
+    const benefit = isBenefitTitle(entry.title);
+    const topicTag = inferTopic(combined);
+    const displayTitle = entry.tagline ? `${entry.title}：${entry.tagline}` : entry.title;
+    const shortTitle = entry.title.slice(0, 42);
+    const slug = (entry.id || normalizedUrl).slice(-32).replace(/[^a-z0-9]/gi, '-');
+    const risingScore = Math.max(
+      40,
+      Math.round((meta.dayGroup === '今天' ? 92 : 72) + (isAiOrDev ? 16 : 0) - index * 3),
+    );
+    const channels: DiscoverCandidate['channels'] = ['实用教程'];
+    if (benefit) channels.push('福利资源');
+
+    candidates.push({
+      id: `ph-${slug}`,
+      eventId: `ph-${slug}`,
+      bucket: benefit ? 'benefit' : isAiOrDev ? 'coding_tools' : 'tutorial_prompt',
+      channels,
+      route: isVideoOrImage ? 'video' : 'indie',
+      title: displayTitle,
+      shortTitle,
+      summary: entry.tagline || 'Product Hunt 每日上线新品，适合拆解产品定位、定价与 MVP 实现。',
+      excerpt: `${entry.tagline || entry.title}（Maker：${entry.author} · ${meta.publishedLabel}）`,
+      angle: '实测上手核心功能，拆解它解决了什么痛点、定价策略如何，以及用 AI 复刻最小版本需要多久。',
+      query: `${entry.title} Product Hunt`,
+      url,
+      normalizedUrl,
+      source: 'ProductHunt',
+      author: entry.author,
+      category: benefit ? 'benefit' : 'link',
+      benefit: benefit ? { officialUrl: '', regionAccount: '', costRenewal: '', claimLimit: '', verifiedAt: '', expiresAt: '' } : undefined,
+      topicTag: isVideoOrImage ? topicTag : isAiOrDev ? topicTag : '建站',
+      publishedLabel: meta.publishedLabel,
+      publishedAt: meta.publishedAt,
+      dayGroup: meta.dayGroup,
+      fetchedAt: meta.fetchedAt,
+      signalValue: risingScore,
+      signalUnit: '飙升',
+      risingScore,
+      velocityLabel: meta.dayGroup === '今天' ? '🚀 PH 今日新品' : '🚀 PH 近期新品',
+      artKind: isVideoOrImage ? 'video_consistency' : 'code',
+    });
+
+    if (candidates.length >= 12) break;
+  }
+
+  return candidates;
+}

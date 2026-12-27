@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_FILTERS, isMaterialSurge, recommendationSection, selectDiscoverCandidates, type DiscoverCandidate } from './discover';
+import { buildHotRankList, DEFAULT_FILTERS, isMaterialSurge, recommendationSection, selectDiscoverCandidates, type DiscoverCandidate } from './discover';
 import { loadGithubFeed } from './githubFeed';
-import { loadHackerNewsRising, loadHuggingFaceTrending } from './risingFeeds';
+import { loadHackerNewsRising, loadHuggingFaceTrending, loadProductHuntDaily } from './risingFeeds';
 import {
   applyMultiSampleGrowth,
   defaultSubscriptionSettings,
@@ -258,5 +258,69 @@ describe('实时上升源（HN 飙升、HuggingFace 飙升、GitHub 7 天黑马�
       seenCounts: { [extractCanonicalEventKey(tinyBump)]: 1 },
     });
     expect(afterTinyBump.items[0]?.id).toBe('fresh-hn');
+  });
+
+  it('Product Hunt 每日新品支持本地 Atom 解析与跨源全网飙升 Top 10 均衡排序', async () => {
+    const now = new Date('2026-12-27T12:00:00Z');
+    const atomXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <feed xmlns="http://www.w3.org/2005/Atom">
+        <entry>
+          <id>tag:www.producthunt.com,2005:Post/1384790</id>
+          <published>2026-12-27T08:00:00Z</published>
+          <link rel="alternate" type="text/html" href="https://www.producthunt.com/products/blood-browser"/>
+          <title>Blood Browser</title>
+          <author><name>Yahia Bakour</name></author>
+          <content type="html">&lt;p&gt;A 26 MB headless AI browser for coding agents&lt;/p&gt;&lt;p&gt;&lt;a href="https://www.producthunt.com/products/blood-browser"&gt;Discussion&lt;/a&gt; | &lt;a href="https://www.producthunt.com/r/p/1384790"&gt;Link&lt;/a&gt;&lt;/p&gt;</content>
+        </entry>
+      </feed>`;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('__xbatch_rss') && url.includes('producthunt.com')) {
+          return new Response(atomXml, { status: 200, headers: { 'Content-Type': 'application/atom+xml' } });
+        }
+        return new Response(null, { status: 404 });
+      }),
+    );
+
+    const phItems = await loadProductHuntDaily(now);
+    expect(phItems).toHaveLength(1);
+    expect(phItems[0]).toMatchObject({
+      source: 'ProductHunt',
+      author: 'Yahia Bakour',
+      velocityLabel: '🚀 PH 今日新品',
+    });
+    expect(phItems[0].title).toContain('Blood Browser');
+    expect(phItems[0].summary).toBe('A 26 MB headless AI browser for coding agents');
+    expect(phItems[0].summary).not.toContain('Discussion');
+
+    // Cross-source Top 10 board ranks HN / HF / PH by risingScore with sourceLabel & metricLabel
+    const top10 = buildHotRankList([
+      ...phItems,
+      {
+        ...phItems[0],
+        id: 'hn-top',
+        eventId: 'hn-top',
+        source: 'HN',
+        shortTitle: 'Gemini Safeguards',
+        risingScore: 220,
+        velocityLabel: '⚡ 50 赞/时',
+      },
+      {
+        ...phItems[0],
+        id: 'hf-top',
+        eventId: 'hf-top',
+        source: 'HuggingFace',
+        shortTitle: 'GLM-5.4',
+        risingScore: 845,
+        velocityLabel: '🔥 飙升 845',
+      },
+    ]);
+    expect(top10.map((entry) => entry.sourceLabel)).toEqual(['HF', 'HN', 'PH']);
+    expect(top10[0].metricLabel).toBe('飙升 845');
+    expect(top10[1].metricLabel).toBe('50 赞/时');
+    expect(top10[2].metricLabel).toBe('PH 今日新品');
   });
 });

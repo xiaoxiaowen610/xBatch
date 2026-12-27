@@ -104,6 +104,7 @@ describe('发现页新版一排主分类、三区推荐、卡片标签与高级�
     const filterDialog = await screen.findByRole('dialog');
     expect(within(filterDialog).getByRole('option', { name: 'HN' })).toBeInTheDocument();
     expect(within(filterDialog).getByRole('option', { name: 'HuggingFace' })).toBeInTheDocument();
+  expect(within(filterDialog).getByRole('option', { name: 'ProductHunt' })).toBeInTheDocument();
     expect(within(filterDialog).getByRole('option', { name: '飙升优先' })).toBeInTheDocument();
     fireEvent.change(within(filterDialog).getByLabelText('信息来源'), { target: { value: '官方' } });
     fireEvent.change(within(filterDialog).getByLabelText('排序方式'), { target: { value: '热度优先' } });
@@ -138,7 +139,7 @@ describe('发现页新版一排主分类、三区推荐、卡片标签与高级�
   it('只看未读开关会持久化保存，点换一批会轮换出池中其余未看候选并记录已曝光次数', async () => {
     await setMeta(
       SUBSCRIPTION_META_KEY,
-      JSON.stringify({ pausedSources: ['aihot', 'huggingface_trending', 'github_projects', 'official_releases', 'official_rss'], dailyLimit: 4 }),
+      JSON.stringify({ pausedSources: ALL_SUBSCRIPTION_SOURCE_IDS.filter((id) => id !== 'hacker_news'), dailyLimit: 4 }),
     );
     const nowSec = Math.floor(Date.now() / 1000);
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
@@ -179,12 +180,13 @@ describe('发现页新版一排主分类、三区推荐、卡片标签与高级�
     const updateBtn = screen.getByRole('button', { name: '更新全部' });
     await waitFor(() => expect(updateBtn).toBeEnabled());
     fireEvent.click(updateBtn);
-    expect(await screen.findByText('AI Agent Story 0')).toBeInTheDocument();
+    const stream = screen.getByRole('tabpanel');
+    expect(await within(stream).findByText('AI Agent Story 0')).toBeInTheDocument();
 
     // 点击「换一批」：本批标记已看，立即从剩余池中轮换出新条目
     fireEvent.click(screen.getByRole('button', { name: '换一批' }));
-    await waitFor(() => expect(screen.queryByText('AI Agent Story 0')).toBeNull());
-    expect(screen.getByText('AI Agent Story 3')).toBeInTheDocument();
+    await waitFor(() => expect(within(stream).queryByText('AI Agent Story 0')).toBeNull());
+    expect(within(stream).getByText('AI Agent Story 3')).toBeInTheDocument();
     await waitFor(async () => expect(Object.keys(JSON.parse((await getMeta('discoverSeenCounts')) || '{}')).length).toBeGreaterThanOrEqual(3));
 
     // 打开「只看未读」并持久化，重挂组件后自动保持开启状态

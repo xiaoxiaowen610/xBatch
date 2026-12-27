@@ -43,6 +43,18 @@ function dayGroup(date: Date, now: Date): DiscoverCandidate['dayGroup'] {
   return diff === 0 ? '今天' : diff === 1 ? '昨天' : diff === 2 ? '前天' : '其他日期';
 }
 
+const MACRO_NOISE_RE =
+  /海力士|HBM\d|晶圆|光刻机|代工厂?|存储芯片|内存涨价|半导体|营收|财报|净利润|市值|股价|涨停|跌停|上市|IPO|估值|融资\s*\d|领投|收购|反垄断|关税|出口管制|芯片禁令|诉讼|起诉|专利战|裁员|罢工|董事会|人事变动|高管离职|首富|\b(?:HBM4|DRAM|NAND|TSMC|SK\s*Hynix|earnings|quarterly revenue|stock price|market cap|antitrust|lawsuit|layoffs?|tariff|IPO|funding round)\b/i;
+
+const ACTIONABLE_BUILDER_RE =
+  /开源|发布新|推出新|上线新|教程|指南|提示词|工作流|智能体|插件|扩展|免费|福利|额度|实测|评测|测评|对比|代码|编程|\b(?:open[- ]?source|github|hugging\s*face|claude\s*code|codex|cursor|mcp|cli|sdk|api|agent|skills?|comfyui|prompt|workflow|tutorial|benchmark|v\d+\.\d+)\b/i;
+
+export function isMacroIndustryNoise(title: string, summary = ''): boolean {
+  const combined = `${title} ${summary}`;
+  if (!MACRO_NOISE_RE.test(combined)) return false;
+  return !ACTIONABLE_BUILDER_RE.test(title);
+}
+
 export function mapAihotFeed(feed: Awaited<ReturnType<typeof readPublic>>, now = new Date()) {
   const candidates: DiscoverCandidate[] = [];
   const seen = new Set<string>();
@@ -60,6 +72,7 @@ export function mapAihotFeed(feed: Awaited<ReturnType<typeof readPublic>>, now =
     const published = clean(item.publishedAt);
     const date = new Date(published || clean(item.latestAt));
     if (!id || !title || !normalizedUrl || !Number.isFinite(date.getTime())) continue;
+    if (isMacroIndustryNoise(title, clean(item.summary))) continue;
     if (seen.has(id) || seen.has(normalizedUrl) || seen.has(eventId)) continue;
     seen.add(id);
     seen.add(eventId);

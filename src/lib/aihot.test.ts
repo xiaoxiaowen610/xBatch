@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFeedReader } from '../../supabase/functions/aihot-feed/feed.ts';
-import { loadAihot, mapAihotFeed } from './aihot';
+import { isMacroIndustryNoise, loadAihot, mapAihotFeed } from './aihot';
 import { buildHotRankList } from './discover';
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -36,6 +36,34 @@ describe('AIHOT 接口约定', () => {
     expect(candidates[0].dayGroup).toBe('今天');
     expect(candidates[1].channels).toContain('开源项目');
     expect(buildHotRankList(candidates).map((entry) => entry.heat)).toEqual([2, 18]);
+  });
+
+  it('过滤半导体芯片与财报等泛行业通稿，保留可实测的开源模型与工具发布', () => {
+    expect(isMacroIndustryNoise('SK 海力士完成 HBM4E 研发并进入量产', '存储芯片供应链消息')).toBe(true);
+    expect(isMacroIndustryNoise('某芯片厂 Q4 财报营收大涨 40% 创市值新高')).toBe(true);
+    expect(isMacroIndustryNoise('英伟达开源新一代视频生成模型并发布免费权重')).toBe(false);
+
+    const mapped = mapAihotFeed({
+      ...feed,
+      hot: [
+        {
+          ...item,
+          id: 'noise-hynix',
+          rank: 1,
+          title: 'SK 海力士完成 HBM4E 研发并进入量产',
+          links: { original: 'https://news.example.com/hynix' },
+        },
+        {
+          ...item,
+          id: 'keep-tool',
+          rank: 2,
+          title: 'Claude Code 新增工作流 Skills 插件教程',
+          links: { original: 'https://news.example.com/claude-skills' },
+        },
+      ],
+      selected: [],
+    }, now);
+    expect(mapped.map((c) => c.title)).toEqual(['Claude Code 新增工作流 Skills 插件教程']);
   });
 
   it('同时刷新仅取一次，遵守最小间隔、缓存时间与 304 条件请求', async () => {

@@ -222,6 +222,7 @@ describe('P5 多信源自动发现、同事件聚合、失败隔离与 T09-04 �
     fireEvent.click(within(dialog).getByRole('button', { name: '暂停 官方与自定义 RSS' }));
     fireEvent.click(within(dialog).getByRole('button', { name: '暂停 Hacker News 飙升' }));
     fireEvent.click(within(dialog).getByRole('button', { name: '暂停 Hugging Face 飙升' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '暂停 Product Hunt 每日新品' }));
     fireEvent.click(within(dialog).getByRole('button', { name: '同步全部启用源' }));
 
     await waitFor(() => expect(within(dialog).getAllByText(/1 条可用/).length).toBeGreaterThanOrEqual(2));
@@ -231,9 +232,10 @@ describe('P5 多信源自动发现、同事件聚合、失败隔离与 T09-04 �
     expect(releaseCalls).toBeGreaterThanOrEqual(1);
     fireEvent.click(within(dialog).getByRole('button', { name: '完成' }));
 
-    expect(await screen.findByText('Codex v0.9.0')).toBeInTheDocument();
-    expect(screen.getByText('demo/cli-agent')).toBeInTheDocument();
-    expect(screen.getByText('较上次+15 星标')).toBeInTheDocument();
+    const stream = screen.getByRole('tabpanel');
+    expect(await within(stream).findByText('Codex v0.9.0')).toBeInTheDocument();
+    expect(within(stream).getByText('demo/cli-agent')).toBeInTheDocument();
+    expect(within(stream).getByText('较上次+15 星标')).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('AIHOT');
     fireEvent.click(screen.getByRole('button', { name: '导入链接' }));
     expect(onImport).toHaveBeenCalledOnce();

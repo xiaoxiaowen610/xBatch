@@ -27,12 +27,14 @@ it('打开工作台并行读取已启用信源，切回发现时复用结果，�
   await screen.findByRole('heading', { name: '今天' });
   await waitFor(() => expect(requests.mock.calls.filter(([url]) => url.includes('/releases/'))).toHaveLength(2));
   expect(requests.mock.calls.filter(([url]) => url.includes('search/repositories'))).toHaveLength(1);
-  expect(requests.mock.calls.filter(([url]) => url.includes('__xbatch_rss'))).toHaveLength(DEFAULT_OFFICIAL_RSS_FEEDS.length);
+  expect(requests.mock.calls.filter(([url]) => url.includes('__xbatch_rss'))).toHaveLength(DEFAULT_OFFICIAL_RSS_FEEDS.length + 1);
+  expect(requests.mock.calls.filter(([url]) => url.includes('producthunt.com'))).toHaveLength(1);
   expect(requests.mock.calls.filter(([url]) => url.includes('__xbatch_aihot'))).toHaveLength(1);
   expect(requests.mock.calls.filter(([url]) => url.includes('hn.algolia.com'))).toHaveLength(2);
   expect(requests.mock.calls.filter(([url]) => url.includes('huggingface.co/api/'))).toHaveLength(2);
   fireEvent.click(screen.getAllByRole('link', { name: '发现' })[0]);
-  expect(await screen.findByText('demo/p0')).toBeInTheDocument();
+  const stream = await screen.findByRole('tabpanel');
+  expect(await within(stream).findByText('demo/p0')).toBeInTheDocument();
   expect(requests.mock.calls.filter(([url]) => url.includes('search/repositories'))).toHaveLength(1);
   expect(screen.getByRole('alert')).toHaveTextContent('AIHOT');
   expect(screen.queryByText('本地示例')).not.toBeInTheDocument();
@@ -42,37 +44,39 @@ it('已暂停的源不会请求，已读、未读和新增按事件区分，重�
   window.history.replaceState(null, '', '/#discover');
   await setMeta(
     SUBSCRIPTION_META_KEY,
-    JSON.stringify({ pausedSources: ['aihot', 'hacker_news', 'huggingface_trending', 'official_releases', 'official_rss'] }),
+    JSON.stringify({ pausedSources: ALL_SUBSCRIPTION_SOURCE_IDS.filter((id) => id !== 'github_projects') }),
   );
   const get = vi.fn(async () => projects(['one']));
   vi.stubGlobal('fetch', get);
   const first = render(<App />);
   expect(await screen.findByText('本次新增 1 条')).toBeInTheDocument();
   expect(get).toHaveBeenCalledTimes(1);
-  const card = screen.getByText('demo/one').closest('article')!;
+  const stream1 = screen.getByRole('tabpanel');
+  const card = within(stream1).getByText('demo/one').closest('article')!;
   fireEvent.click(within(card).getByRole('button', { name: '标为已读 demo/one' }));
   await waitFor(async () => expect(JSON.parse((await getMeta('discoverReadEvents'))!)).toHaveLength(1));
   fireEvent.click(screen.getByRole('button', { name: '只看未读' }));
-  expect(screen.queryByText('demo/one')).not.toBeInTheDocument();
+  expect(within(stream1).queryByText('demo/one')).not.toBeInTheDocument();
   get.mockImplementation(async () => projects(['one', 'two']));
   fireEvent.click(screen.getByRole('button', { name: '更新全部' }));
-  expect(await screen.findByText('demo/two')).toBeInTheDocument();
+  expect(await within(stream1).findByText('demo/two')).toBeInTheDocument();
   expect(await screen.findByText('本次新增 1 条')).toBeInTheDocument();
-  expect(screen.queryByText('demo/one')).not.toBeInTheDocument();
+  expect(within(stream1).queryByText('demo/one')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '本批标为已读' }));
   await waitFor(async () => expect(JSON.parse((await getMeta('discoverReadEvents'))!)).toHaveLength(2));
   first.unmount();
   render(<App />);
   // 「只看未读」偏好已持久化，重开后已读条目保持隐藏；取消「只看未读」即可找回已读项并改回未读
   await waitFor(() => expect(screen.getByRole('button', { name: '只看未读' })).toHaveAttribute('aria-pressed', 'true'));
+  const stream2 = screen.getByRole('tabpanel');
   expect(screen.getByText('本次新增 0 条')).toBeInTheDocument();
-  expect(screen.queryByText('demo/one')).not.toBeInTheDocument();
+  expect(within(stream2).queryByText('demo/one')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '只看未读' }));
-  const unread = await screen.findByRole('button', { name: '标为未读 demo/one' });
+  const unread = await within(stream2).findByRole('button', { name: '标为未读 demo/one' });
   fireEvent.click(unread);
   fireEvent.click(screen.getByRole('button', { name: '只看未读' }));
-  expect(screen.getByText('demo/one')).toBeInTheDocument();
-  expect(screen.queryByText('demo/two')).not.toBeInTheDocument();
+  expect(within(stream2).getByText('demo/one')).toBeInTheDocument();
+  expect(within(stream2).queryByText('demo/two')).not.toBeInTheDocument();
 });
 
 it('已暂停全部订阅时不对外请求，示例需手动查看，示例不写入阅读进度', async () => {
@@ -93,7 +97,7 @@ it('超过五分钟再进入发现会刷新，失败保留上次内容并支持�
   window.history.replaceState(null, '', '/#discover');
   await setMeta(
     SUBSCRIPTION_META_KEY,
-    JSON.stringify({ pausedSources: ['aihot', 'hacker_news', 'huggingface_trending', 'official_releases', 'official_rss'] }),
+    JSON.stringify({ pausedSources: ALL_SUBSCRIPTION_SOURCE_IDS.filter((id) => id !== 'github_projects') }),
   );
   const requests = vi.fn(async () => projects(['initial']));
   vi.stubGlobal('fetch', requests);
@@ -106,10 +110,11 @@ it('超过五分钟再进入发现会刷新，失败保留上次内容并支持�
   fireEvent.click(screen.getAllByRole('link', { name: '发现' })[0]);
   expect(await screen.findByRole('alert')).toHaveTextContent('503');
   expect(requests).toHaveBeenCalledTimes(2);
-  expect(screen.getByText('demo/initial')).toBeInTheDocument();
+  const stream3 = screen.getByRole('tabpanel');
+  expect(within(stream3).getByText('demo/initial')).toBeInTheDocument();
   clock.mockRestore();
   requests.mockImplementationOnce(async () => projects(['recovered']));
   fireEvent.click(screen.getByRole('button', { name: '更新全部' }));
-  expect(await screen.findByText('demo/recovered')).toBeInTheDocument();
+  expect(await within(stream3).findByText('demo/recovered')).toBeInTheDocument();
   expect(screen.queryByRole('alert')).toBeNull();
 });

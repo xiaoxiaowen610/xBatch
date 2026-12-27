@@ -67,3 +67,4 @@
 .discover-read-state::before { content: ''; display: inline-block; vertical-align: 2px; margin-right: 5px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .discover-read-state[aria-pressed="true"] { color: var(--muted); font-weight: normal; }
 .discover-read-state[aria-pressed="true"]::before { background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
+.rank-source-pill { display: inline-block; margin-right: 5px; padding: 1px 5px; border-radius: 4px; background: #eef3ff; color: #2b54c7; font-size: 10.5px; font-weight: 600; vertical-align: 1px; }

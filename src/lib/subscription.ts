@@ -4,7 +4,7 @@ import { isMaterialSurge, type DiscoverCandidate, type DiscoverRoute, type Disco
 import { plainText } from './drafts';
 import { loadGithubFeed } from './githubFeed';
 import { isBenefitExpired, normalizeMaterialUrl } from './materials';
-import { loadHackerNewsRising, loadHuggingFaceTrending } from './risingFeeds';
+import { loadHackerNewsRising, loadHuggingFaceTrending, loadProductHuntDaily } from './risingFeeds';
 import { postKey, type Entries } from './routine';
 import type { Draft, Material, Publication } from '../types';
 
@@ -13,6 +13,7 @@ export type SubscriptionSourceId =
   | 'hacker_news'
   | 'huggingface_trending'
   | 'github_projects'
+  | 'product_hunt'
   | 'official_releases'
   | 'official_rss';
 
@@ -21,6 +22,7 @@ export const ALL_SUBSCRIPTION_SOURCE_IDS: SubscriptionSourceId[] = [
   'hacker_news',
   'huggingface_trending',
   'github_projects',
+  'product_hunt',
   'official_releases',
   'official_rss',
 ];
@@ -419,6 +421,7 @@ const SOURCE_PRIORITY: Record<DiscoverCandidate['source'], number> = {
   GitHub: 5,
   HuggingFace: 4,
   HN: 3,
+  ProductHunt: 3,
   RSS: 3,
   AIHOT: 2,
   X: 1,
@@ -591,6 +594,7 @@ export function rankForYouCandidates(
     if ((cand.aggregatedCount ?? 1) > 1) parts.push(`已聚合 ${cand.aggregatedCount} 个来源`);
     if (cand.source === '官方' || cand.source === 'GitHub' || cand.source === 'HuggingFace') parts.push('一手官方/开源线索');
     else if (cand.source === 'HN') parts.push('HN 飙升讨论');
+    else if (cand.source === 'ProductHunt') parts.push('Product Hunt 每日新品');
     else if (cand.rank && cand.rank <= 5) parts.push(`热点榜 #${cand.rank}`);
     if (cand.category === 'benefit' || cand.benefit) parts.push('限时权益待核验');
     else if (cand.dayGroup === '今天') parts.push('今日新鲜动态');
@@ -742,6 +746,10 @@ export async function fetchSubscriptionSource(
   }
   if (sourceId === 'github_projects') {
     const candidates = await loadGithubFeed('projects', now);
+    return { candidates, fetchedAt: now.toISOString() };
+  }
+  if (sourceId === 'product_hunt') {
+    const candidates = await loadProductHuntDaily(now);
     return { candidates, fetchedAt: now.toISOString() };
   }
   if (sourceId === 'official_releases') {

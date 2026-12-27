@@ -16,10 +16,11 @@ import {
 } from '../lib/subscription';
 
 export const SOURCE_DEFS: { id: SubscriptionSourceId; label: string; description: string }[] = [
-  { id: 'aihot', label: 'AIHOT 热点与精选', description: '公开多源讨论事件与 24h 教程/产品动态' },
+  { id: 'aihot', label: 'AIHOT 热点与精选', description: '已自动过滤芯片财报等泛行业通稿，仅保留模型、工具、教程与福利线索' },
   { id: 'hacker_news', label: 'Hacker News 飙升', description: '近 48h 高热 AI 讨论与 72h Show HN 独立开发新品（按互动流速排名）' },
   { id: 'huggingface_trending', label: 'Hugging Face 飙升', description: '官方 trendingScore 热门开源模型与可直接试玩的 AI Spaces Demo' },
   { id: 'github_projects', label: 'GitHub 7 天黑马', description: '近 7 天新建 AI 开源项目，按每小时涨星速度排序' },
+  { id: 'product_hunt', label: 'Product Hunt 每日新品', description: '每日上线的 AI 工具与独立开发新品（适合拆解 MVP、产品定位与变现）' },
   { id: 'official_releases', label: '工具官方版本', description: 'Claude Code 与 Codex 最新正式版 Release（排除预发布）' },
   {
     id: 'official_rss',

@@ -44,6 +44,7 @@ function contentFormat(item: DiscoverCandidate, title: string): DiscoverFormat |
   if (item.category === 'tutorial' || /教程|指南|入门|手把手|如何|怎样|步骤|\b(?:how to|tutorial|guide|step[ -]by[ -]step)\b/i.test(title)) return '教程';
   if (/实测|复盘|亲测|经验|踩坑|心得|拆解|对比|评测|测评|\b(?:lessons learned|my experience|how (?:I|we)|case study|postmortem|benchmark)\b/i.test(title)) return '经验分享';
   if (/发布|宣布|更新|上线|推出|\b(?:announc\w+|introducing|releases?|launch(?:ed|es)?|unveils?)\b/i.test(title)) return '新闻';
+  if (item.source === 'ProductHunt') return '工具';
   if (/工具|插件|助手|\b(?:tools?|plugins?|extension|assistant)\b/i.test(title)) return '工具';
   if (item.category !== 'benefit' && (item.source === '官方' || (item.source === 'AIHOT' && item.rank))) return '新闻';
   return null;
@@ -69,7 +70,7 @@ export function classifyCandidate(item: DiscoverCandidate) {
     if (tags.size === 3) break;
   }
   if (!category) {
-    if (item.topicTag === '建站') category = '独立开发';
+    if (item.source === 'ProductHunt' || item.topicTag === '建站') category = '独立开发';
     else if (['绘图', '视频制作', '写作'].includes(item.topicTag) || item.category === 'prompt') category = 'AI 创作';
     else if (item.topicTag === 'AI 编程' || item.category === 'opensource') category = 'AI 编程';
     else if (item.topicTag === '模型' || /\bAI\b/i.test(title)) category = 'AI 动态';
