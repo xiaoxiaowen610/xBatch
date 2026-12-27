@@ -26,6 +26,14 @@ export interface RssFeedEndpoint {
 export const DEFAULT_OFFICIAL_RSS_FEEDS: RssFeedEndpoint[] = [
   { id: 'rss-openai', name: 'OpenAI News', author: 'OpenAI', url: 'https://openai.com/news/rss.xml' },
   { id: 'rss-google-ai', name: 'Google AI Blog', author: 'Google AI', url: 'https://blog.google/innovation-and-ai/technology/ai/rss/' },
+  { id: 'rss-simonw', name: 'Simon Willison', author: 'Simon Willison', url: 'https://simonwillison.net/atom/everything/' },
+  { id: 'rss-github-ai', name: 'GitHub AI & ML', author: 'GitHub', url: 'https://github.blog/ai-and-ml/feed/' },
+  { id: 'rss-vercel', name: 'Vercel Blog', author: 'Vercel', url: 'https://vercel.com/atom' },
+  { id: 'rss-huggingface', name: 'Hugging Face Blog', author: 'Hugging Face', url: 'https://huggingface.co/blog/feed.xml' },
+  { id: 'rss-latent-space', name: 'Latent Space', author: 'Latent Space', url: 'https://www.latent.space/feed' },
+  { id: 'rss-ahead-of-ai', name: 'Ahead of AI', author: 'Sebastian Raschka', url: 'https://magazine.sebastianraschka.com/feed' },
+  { id: 'rss-cloudflare-ai', name: 'Cloudflare AI', author: 'Cloudflare', url: 'https://blog.cloudflare.com/tag/ai/rss/' },
+  { id: 'rss-ruanyifeng', name: '阮一峰的网络日志', author: '阮一峰', url: 'https://www.ruanyifeng.com/blog/atom.xml' },
 ];
 
 export interface SourceRuntimeState {
@@ -217,32 +225,50 @@ export function parseSyndicationXml(
 }
 
 export async function loadOfficialRssFeeds(customUrls: string[] = [], now = new Date()): Promise<DiscoverCandidate[]> {
+  const builtinUrlSet = new Set(DEFAULT_OFFICIAL_RSS_FEEDS.map((item) => item.url));
   const customEndpoints: RssFeedEndpoint[] = customUrls
     .map((raw, idx) => {
       const valid = safePublicHttpUrl(raw);
-      if (!valid) return null;
+      if (!valid || builtinUrlSet.has(valid)) return null;
       const host = new URL(valid).hostname.replace(/^www\./, '');
       return { id: `custom-${idx}`, name: host, author: host, url: valid };
     })
     .filter((item): item is RssFeedEndpoint => Boolean(item));
 
   const endpoints = [...DEFAULT_OFFICIAL_RSS_FEEDS, ...customEndpoints];
+  const preferLocalProxy =
+    typeof window !== 'undefined'
+    && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
   const results = await Promise.allSettled(
     endpoints.map(async (endpoint) => {
-      let response: Response;
-      try {
-        response = await fetch(endpoint.url, {
-          credentials: 'omit',
-          referrerPolicy: 'no-referrer',
-          redirect: 'error',
-          signal: AbortSignal.timeout(8000),
-        });
-      } catch {
-        // Fallback to local Vite same-origin RSS forwarder when browser CORS blocks direct XML read
-        response = await fetch(`/__xbatch_rss?url=${encodeURIComponent(endpoint.url)}`, {
+      const fetchViaProxy = () =>
+        fetch(`/__xbatch_rss?url=${encodeURIComponent(endpoint.url)}`, {
           headers: { 'X-XBatch-Local': '1' },
           signal: AbortSignal.timeout(8000),
         });
+      const fetchDirect = () =>
+        fetch(endpoint.url, {
+          credentials: 'omit',
+          referrerPolicy: 'no-referrer',
+          redirect: 'follow',
+          signal: AbortSignal.timeout(8000),
+        });
+
+      let response: Response;
+      if (preferLocalProxy) {
+        try {
+          response = await fetchViaProxy();
+          if (response.status === 404) response = await fetchDirect();
+        } catch {
+          response = await fetchDirect();
+        }
+      } else {
+        try {
+          response = await fetchDirect();
+        } catch {
+          response = await fetchViaProxy();
+        }
       }
       if (!response.ok) throw new Error(`${endpoint.name} 响应 ${response.status}`);
       const xml = await response.text();
@@ -250,7 +276,17 @@ export async function loadOfficialRssFeeds(customUrls: string[] = [], now = new 
     }),
   );
 
-  const merged = results.flatMap((res) => (res.status === 'fulfilled' ? res.value : []));
+  const feedLists = results
+    .filter((res): res is PromiseFulfilledResult<DiscoverCandidate[]> => res.status === 'fulfilled')
+    .map((res) => res.value);
+  const merged: DiscoverCandidate[] = [];
+  const maxLen = Math.max(0, ...feedLists.map((list) => list.length));
+  for (let i = 0; i < maxLen; i += 1) {
+    for (const list of feedLists) {
+      if (list[i]) merged.push(list[i]);
+    }
+  }
+
   const rejected = results.find((res) => res.status === 'rejected');
   if (!merged.length && rejected) {
     const reason = rejected.reason instanceof Error ? rejected.reason.message : '请求被拒绝或跨域受限';

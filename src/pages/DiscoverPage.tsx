@@ -43,6 +43,7 @@ import type { Entries } from '../lib/routine';
 import {
   aggregateDiscoverEvents,
   applyMultiSampleGrowth,
+  DEFAULT_OFFICIAL_RSS_FEEDS,
   defaultSubscriptionSettings,
   fetchSubscriptionSource,
   IGNORE_FEEDBACK_REASONS,
@@ -81,7 +82,11 @@ const SOURCE_DEFS: { id: SubscriptionSourceId; label: string; description: strin
   { id: 'aihot', label: 'AIHOT 热点与精选', description: '公开多源讨论事件与 24h 教程/产品动态' },
   { id: 'github_projects', label: 'GitHub 开源项目', description: '近 30 天高星新建 AI 开源仓库' },
   { id: 'official_releases', label: '工具官方版本', description: 'Claude Code 与 Codex 最新正式版 Release（排除预发布）' },
-  { id: 'official_rss', label: '官方与自定义 RSS', description: 'OpenAI、Google AI 官方博客及自定义 RSS/Atom 源' },
+  {
+    id: 'official_rss',
+    label: '官方与自定义 RSS',
+    description: `已内置 OpenAI、Google AI、Simon Willison、GitHub、Hugging Face、阮一峰等 ${DEFAULT_OFFICIAL_RSS_FEEDS.length} 个精选源`,
+  },
 ];
 
 export function DiscoverPage({
@@ -1095,8 +1100,19 @@ export function DiscoverPage({
               </div>
             </div>
 
+            <div className="field">
+              <span>已内置精选 RSS / Atom 源（共 {DEFAULT_OFFICIAL_RSS_FEEDS.length} 个，默认启用）</span>
+              <div className="row wrap-row">
+                {DEFAULT_OFFICIAL_RSS_FEEDS.map((feed) => (
+                  <span key={feed.id} className="tag" title={feed.url}>
+                    {feed.name}
+                  </span>
+                ))}
+              </div>
+            </div>
+
             <label className="field">
-              <span>自定义官方博客或专栏 RSS / Atom 地址</span>
+              <span>追加自定义官方博客或专栏 RSS / Atom 地址</span>
               <div className="row x-search-row">
                 <input
                   type="url"

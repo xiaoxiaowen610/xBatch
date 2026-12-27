@@ -6,7 +6,9 @@ import { localEntry, postKey } from '../lib/routine';
 import {
   aggregateDiscoverEvents,
   applyMultiSampleGrowth,
+  DEFAULT_OFFICIAL_RSS_FEEDS,
   defaultSubscriptionSettings,
+  loadOfficialRssFeeds,
   parseSyndicationXml,
   rankForYouCandidates,
   type SignalSampleRecord,
@@ -343,5 +345,53 @@ describe('P5 多信源自动发现、同事件聚合、失败隔离与 T09-04 �
     });
     expect(reset.isPersonalized).toBe(false);
     expect(reset.items[0]?.id).toBe('c-general');
+  });
+
+  it('内置 10 个精选 RSS/Atom 源，拉取时按各源轮询交错合并避免单一高频站点霸屏', async () => {
+    expect(DEFAULT_OFFICIAL_RSS_FEEDS).toHaveLength(10);
+    expect(DEFAULT_OFFICIAL_RSS_FEEDS.map((f) => f.id)).toEqual([
+      'rss-openai',
+      'rss-google-ai',
+      'rss-simonw',
+      'rss-github-ai',
+      'rss-vercel',
+      'rss-huggingface',
+      'rss-latent-space',
+      'rss-ahead-of-ai',
+      'rss-cloudflare-ai',
+      'rss-ruanyifeng',
+    ]);
+
+    const now = new Date('2026-12-27T08:00:00.000Z');
+    vi.stubGlobal('fetch', vi.fn(async (rawUrl: string) => {
+      const target = rawUrl.startsWith('/__xbatch_rss?url=')
+        ? decodeURIComponent(rawUrl.slice('/__xbatch_rss?url='.length))
+        : rawUrl;
+      if (target.includes('openai.com')) {
+        return new Response(
+          `<rss version="2.0"><channel>
+            <item><title>OpenAI Update 1</title><link>https://openai.com/news/u1</link><pubDate>Sun, 27 Dec 2026 04:00:00 GMT</pubDate></item>
+            <item><title>OpenAI Update 2</title><link>https://openai.com/news/u2</link><pubDate>Sun, 27 Dec 2026 03:00:00 GMT</pubDate></item>
+          </channel></rss>`,
+          { status: 200 },
+        );
+      }
+      if (target.includes('simonwillison.net')) {
+        return new Response(
+          `<feed xmlns="http://www.w3.org/2005/Atom">
+            <entry><title>Simon Hands-on MCP</title><link href="https://simonwillison.net/2026/Dec/27/mcp/"/><updated>2026-12-27T05:00:00Z</updated></entry>
+          </feed>`,
+          { status: 200 },
+        );
+      }
+      return new Response('<rss version="2.0"><channel></channel></rss>', { status: 200 });
+    }));
+
+    const items = await loadOfficialRssFeeds([], now);
+    expect(items.map((item) => item.title)).toEqual([
+      'OpenAI Update 1',
+      'Simon Hands-on MCP',
+      'OpenAI Update 2',
+    ]);
   });
 });
