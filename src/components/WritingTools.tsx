@@ -50,8 +50,12 @@ export function WritingTools({ draft, materials, recent, getSelection, onDerive,
     return () => { active = false; };
   }, []);
 
+  const prevKindRef = useRef(draft.kind);
   useEffect(() => {
-    setMenuOpen(false);
+    if (prevKindRef.current !== draft.kind) {
+      prevKindRef.current = draft.kind;
+      setMenuOpen(false);
+    }
   }, [draft.kind]);
 
   useEffect(() => {

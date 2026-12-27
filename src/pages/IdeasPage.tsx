@@ -11,6 +11,7 @@ import {
   Lightbulb,
   Link2,
   Plus,
+  Scale,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -44,6 +45,7 @@ interface IdeasPageProps {
   onDraftFromTopic: (topic: Topic, items: Material[]) => Promise<void>;
   onOpenLongform?: (topic: Topic) => void;
   onOpenMerge: (items: Material[]) => void;
+  onOpenTopicResearch?: (params: { topicTitle: string; items: Material[] }) => void;
   onOpenAi?: (items: Material[]) => void;
   onExtractArticle?: (material: Material) => void;
   onToast: (message: string) => void;
@@ -92,6 +94,7 @@ export function IdeasPage({
   onDraftFromTopic,
   onOpenLongform,
   onOpenMerge,
+  onOpenTopicResearch,
   onOpenAi,
   onExtractArticle,
   onToast,
@@ -283,6 +286,20 @@ export function IdeasPage({
               >
                 <Layers size={15} />合并研究
               </button>
+              {onOpenTopicResearch && (
+                <button
+                  type="button"
+                  className="button button-small"
+                  onClick={() =>
+                    onOpenTopicResearch({
+                      topicTitle: selectedMaterials[0]?.topicTag || keyword.trim(),
+                      items: selectedMaterials,
+                    })
+                  }
+                >
+                  <Scale size={15} />同题研究
+                </button>
+              )}
               {onOpenAi && (
                 <button type="button" className="button button-small" onClick={() => onOpenAi(selectedMaterials)}>
                   <Sparkles size={15} />{selectedMaterials.length ? 'AI 起稿' : '回导 AI 结果'}
@@ -333,6 +350,15 @@ export function IdeasPage({
                       <button type="button" className="button button-small" onClick={() => onOpenTopic(topic)}>
                         查看分区
                       </button>
+                      {onOpenTopicResearch && (
+                        <button
+                          type="button"
+                          className="button button-small"
+                          onClick={() => onOpenTopicResearch({ topicTitle: topic.title, items: topicItems })}
+                        >
+                          同题研究
+                        </button>
+                      )}
                       {onOpenLongform && (topicItems.length > 0 || worksCount > 0) && (
                         <button
                           type="button"

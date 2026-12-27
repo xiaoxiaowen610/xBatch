@@ -16,6 +16,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Scale,
   Search,
   Shuffle,
   RotateCcw,
@@ -75,6 +76,7 @@ interface DiscoverPageProps {
   onOpenXResearch: (candidate: DiscoverCandidate, saved?: Material) => void;
   onDraftCandidate: (candidate: DiscoverCandidate, saved?: Material) => Promise<void>;
   onOpenMerge: (candidates: DiscoverCandidate[]) => void;
+  onOpenTopicResearch?: (params: { topicTitle: string; candidates: DiscoverCandidate[] }) => void;
   onImportLink: () => void;
   onNewDraft: () => void;
   onOpenMaterial: (material: Material) => void;
@@ -96,6 +98,7 @@ export function DiscoverPage({
   onOpenXResearch,
   onDraftCandidate,
   onOpenMerge,
+  onOpenTopicResearch,
   onImportLink,
   onNewDraft,
   onOpenMaterial,
@@ -445,6 +448,15 @@ export function DiscoverPage({
           >
             {useSeedView ? '返回实时' : '查看示例'}
           </button>
+          {onOpenTopicResearch && (
+            <button
+              type="button"
+              className="button button-small"
+              onClick={() => onOpenTopicResearch({ topicTitle: keyword.trim(), candidates: [] })}
+            >
+              <Scale size={14} />同题研究
+            </button>
+          )}
           <button
             type="button"
             className="button button-small"
@@ -577,6 +589,19 @@ export function DiscoverPage({
                 <button type="button" className="button button-small button-ghost" onClick={() => setSelectedIds([])}>
                   取消
                 </button>
+                {onOpenTopicResearch && (
+                  <button
+                    type="button"
+                    className="button button-small"
+                    disabled={selectedCandidates.length < 1}
+                    onClick={() => onOpenTopicResearch({
+                      topicTitle: selectedCandidates[0]?.topicTag || keyword.trim(),
+                      candidates: selectedCandidates,
+                    })}
+                  >
+                    <Scale size={15} />同题对比
+                  </button>
+                )}
                 <button
                   type="button"
                   className="button button-small button-primary"

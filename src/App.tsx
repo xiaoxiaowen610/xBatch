@@ -14,6 +14,7 @@ import { QuickCaptureModal } from './components/QuickCaptureModal';
 import { Shell } from './components/Shell';
 import { TopicDetailModal } from './components/TopicDetailModal';
 import { TopicLongformModal } from './components/TopicLongformModal';
+import { TopicResearchModal } from './components/TopicResearchModal';
 import { XResearchModal, type XResearchTarget } from './components/XResearchModal';
 import { useDiscoveryFeeds } from './hooks/useDiscoveryFeeds';
 import { useWorkspace } from './hooks/useWorkspace';
@@ -23,6 +24,7 @@ import { readiness } from './lib/routine';
 import { EntryConflict } from './components/EntryConflict';
 import { draftTitle, newDraft, fullText, plainText } from './lib/drafts';
 import { isBenefitExpired, normalizeMaterialUrl } from './lib/materials';
+import { formatResearchArchiveSummary } from './lib/topicResearch';
 import { DiscoverPage } from './pages/DiscoverPage';
 import { EditorPage } from './pages/EditorPage';
 import { IdeasPage } from './pages/IdeasPage';
@@ -105,7 +107,19 @@ export default function App() {
   const [articleSource, setArticleSource] = useState<MergeableSourceItem | null>(null);
   const [aiContext, setAiContext] = useState<(AiDraftContext & { personalAddition?: string }) | null>(null);
   const [mergeItems, setMergeItems] = useState<MergeableSourceItem[] | null>(null);
+  const [topicResearchState, setTopicResearchState] = useState<{
+    topicTitle: string;
+    items: MergeableSourceItem[];
+  } | null>(null);
   const [toast, setToast] = useState('');
+
+  const liveDiscoverCandidates = useMemo(() => {
+    const all: DiscoverCandidate[] = [];
+    for (const st of Object.values(discovery.sourceStates)) {
+      if (!st.paused && st.candidates.length) all.push(...st.candidates);
+    }
+    return all;
+  }, [discovery.sourceStates]);
 
   const plan = useMemo(() => (workspace.entries.plan?.value as Plan | undefined) || defaultPlan(), [workspace.entries.plan]);
   const [clock, setClock] = useState(() => new Date());
@@ -296,9 +310,13 @@ export default function App() {
     });
     const savedMaterials: Material[] = [];
     for (const item of params.items) {
-      const existing = item.existingMaterialId
-        ? workspace.materials.find((m) => m.id === item.existingMaterialId)
-        : undefined;
+      const normalized = normalizeMaterialUrl(item.url);
+      const existing = (item.existingMaterialId
+        ? workspace.materials.find((m) => !m.deletedAt && m.id === item.existingMaterialId)
+        : undefined)
+        || (normalized
+          ? workspace.materials.find((m) => !m.deletedAt && m.normalizedUrl === normalized)
+          : undefined);
       if (existing) {
         await workspace.linkMaterialToTopic(topic.id, existing.id, params.section);
         savedMaterials.push(existing);
@@ -439,6 +457,17 @@ export default function App() {
               }),
             )
           }
+          onOpenTopicResearch={({ topicTitle, candidates }) =>
+            setTopicResearchState({
+              topicTitle,
+              items: candidates.map((cand) => {
+                const saved = workspace.materials.find(
+                  (m) => m.discoverId === cand.id || (cand.normalizedUrl && m.normalizedUrl === cand.normalizedUrl),
+                );
+                return candidateToMergeItem(cand, saved);
+              }),
+            })
+          }
           onImportLink={() => setCaptureState({ mode: 'import' })}
           onNewDraft={() => void handleNew()}
           onOpenMaterial={(material) => setCaptureState({ mode: 'capture', material })}
@@ -492,6 +521,12 @@ export default function App() {
           }}
           onOpenLongform={(topic) => setLongformTopic(topic)}
           onOpenMerge={(items) => setMergeItems(items.map(materialToMergeItem))}
+          onOpenTopicResearch={({ topicTitle, items }) =>
+            setTopicResearchState({
+              topicTitle,
+              items: items.map(materialToMergeItem),
+            })
+          }
           onToast={showToast}
         />
       ) : page === 'editor' ? (
@@ -769,6 +804,59 @@ export default function App() {
           navigate('queue');
           showToast(`已导入 ${count} 条短帖草稿` + (count < posts.length ? `，已跳过 ${posts.length - count} 条重复稿` : ''));
         }}
+      />
+    )}
+    {topicResearchState && (
+      <TopicResearchModal
+        initialTopic={topicResearchState.topicTitle}
+        initialItems={topicResearchState.items}
+        localMaterials={workspace.materials}
+        liveCandidates={liveDiscoverCandidates}
+        onSaveMaterialArticle={async (sourceItem, article) => {
+          const { key: _key, existingMaterialId, ...rest } = sourceItem;
+          const normalized = normalizeMaterialUrl(rest.url);
+          const existing = workspace.materials.find(
+            (m) => !m.deletedAt && (
+              (existingMaterialId && m.id === existingMaterialId)
+              || (normalized && m.normalizedUrl === normalized)
+            ),
+          );
+          const result = await workspace.saveMaterial({
+            ...(existing || rest),
+            article,
+            relatedSources: rest.relatedSources || existing?.relatedSources,
+          });
+          return result.material;
+        }}
+        onArchiveTopic={async ({ topicTitle, report, items }) => {
+          const { topic } = await persistMergedMaterials({
+            topicTitle,
+            personalAddition: formatResearchArchiveSummary(report),
+            section: 'viewpoint',
+            items,
+          });
+          navigate('ideas');
+          setActiveTopicId(topic.id);
+          showToast(`已将「${topic.title}」的对比结论与实测方案归档到选题工作夹`);
+        }}
+        onStartDraft={async ({ topicTitle, personalAddition, items }) => {
+          const { topic, savedMaterials } = await persistMergedMaterials({
+            topicTitle,
+            personalAddition,
+            section: 'viewpoint',
+            items,
+          });
+          const draft = await workspace.createDraftFromMaterials(savedMaterials, {
+            topicTitle: topic.title,
+          });
+          openDraftInEditor(draft.id);
+          showToast('已带着实测方案与出处进入起草');
+        }}
+        onOpenAiDraft={({ topicTitle, personalAddition, items }) => {
+          setAiContext({ topicTitle, personalAddition, items });
+        }}
+        onClose={() => setTopicResearchState(null)}
+        onToast={showToast}
       />
     )}
     {mergeItems && (
