@@ -1,339 +1,331 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-28T14:13:07.195Z",
+  "generatedAt": "2026-12-28T23:44:23.560Z",
   "feeds": {
     "X": {
-      "sampledAt": "2026-12-28T14:00:00+00:00",
+      "sampledAt": "2026-12-28T23:00:00+00:00",
       "items": [
-        {
-          "id": "openai",
-          "title": "OpenAI",
-          "rank": 1,
-          "volume": 19,
-          "postId": "2137392219963208115"
-        },
         {
           "id": "anthropic",
           "title": "Anthropic",
-          "rank": 2,
-          "volume": 14,
-          "postId": "2137509371512811597"
-        },
-        {
-          "id": "apple",
-          "title": "Apple",
-          "rank": 3,
-          "volume": 9,
-          "postId": "2137528158605701125"
-        },
-        {
-          "id": "microsoft",
-          "title": "Microsoft",
-          "rank": 4,
-          "volume": 9,
-          "postId": "2137425234005569852"
-        },
-        {
-          "id": "google",
-          "title": "Google",
-          "rank": 5,
-          "volume": 9,
-          "postId": "2137359308333756543"
+          "rank": 1,
+          "volume": 20,
+          "postId": "2137675776992383187"
         },
         {
           "id": "claude",
           "title": "Claude",
-          "rank": 6,
-          "volume": 8,
-          "postId": "2137519002725621815"
+          "rank": 2,
+          "volume": 18,
+          "postId": "2137684275445338279"
         },
         {
-          "id": "grok bot",
-          "title": "Grok Bot",
-          "rank": 9,
-          "volume": 6,
-          "postId": "2137517419166052693"
+          "id": "openai",
+          "title": "OpenAI",
+          "rank": 3,
+          "volume": 16,
+          "postId": "2137681953964831151"
         },
         {
-          "id": "claude code",
-          "title": "Claude Code",
-          "rank": 10,
-          "volume": 6,
-          "postId": "2137447476391199208"
-        },
-        {
-          "id": "chatgpt",
-          "title": "ChatGPT",
-          "rank": 11,
-          "volume": 5,
-          "postId": "2137344298022478311"
-        },
-        {
-          "id": "nvidia",
-          "title": "NVIDIA",
-          "rank": 13,
-          "volume": 5,
-          "postId": "2137315336701808813"
-        },
-        {
-          "id": "spacex",
-          "title": "SpaceX",
-          "rank": 14,
-          "volume": 5,
-          "postId": "2137336522651414540"
+          "id": "apple",
+          "title": "Apple",
+          "rank": 4,
+          "volume": 16,
+          "postId": "2137681953964831151"
         },
         {
           "id": "codex",
           "title": "Codex",
-          "rank": 16,
-          "volume": 4,
-          "postId": "2137447476391199208"
+          "rank": 7,
+          "volume": 9,
+          "postId": "2137680009653592282"
+        },
+        {
+          "id": "microsoft",
+          "title": "Microsoft",
+          "rank": 8,
+          "volume": 9,
+          "postId": "2137670700685234219"
+        },
+        {
+          "id": "claude code",
+          "title": "Claude Code",
+          "rank": 9,
+          "volume": 9,
+          "postId": "2137680009653592282"
         },
         {
           "id": "github",
           "title": "GitHub",
-          "rank": 17,
-          "volume": 4,
-          "postId": "2137447476391199208"
+          "rank": 10,
+          "volume": 8,
+          "postId": "2137669315646328832"
         },
         {
-          "id": "grok",
-          "title": "Grok",
-          "rank": 20,
-          "volume": 4,
-          "postId": "2137411040883482751"
+          "id": "google",
+          "title": "Google",
+          "rank": 11,
+          "volume": 8,
+          "postId": "2137651152619729302"
         },
         {
-          "id": "javascript",
-          "title": "JavaScript",
-          "rank": 24,
-          "volume": 3,
-          "postId": "2137546519419171159"
+          "id": "chatgpt",
+          "title": "ChatGPT",
+          "rank": 12,
+          "volume": 7,
+          "postId": "2137680009653592282"
         },
         {
-          "id": "perplexity",
-          "title": "Perplexity",
-          "rank": 26,
-          "volume": 2,
-          "postId": "2137306673471742213"
-        },
-        {
-          "id": "vercel",
-          "title": "Vercel",
-          "rank": 27,
-          "volume": 2,
-          "postId": "2137429404385182045"
+          "id": "grok bot",
+          "title": "Grok Bot",
+          "rank": 13,
+          "volume": 7,
+          "postId": "2137658598108905923"
         },
         {
           "id": "claude desktop",
           "title": "Claude Desktop",
-          "rank": 31,
-          "volume": 2,
-          "postId": "2137509371512811597"
+          "rank": 14,
+          "volume": 6,
+          "postId": "2137608591485841472"
         },
         {
-          "id": "advent of claude",
-          "title": "Advent of Claude",
+          "id": "gemini",
+          "title": "Gemini",
+          "rank": 16,
+          "volume": 5,
+          "postId": "2137658872051679659"
+        },
+        {
+          "id": "grok",
+          "title": "Grok",
+          "rank": 17,
+          "volume": 5,
+          "postId": "2137652866815082958"
+        },
+        {
+          "id": "hugging face",
+          "title": "Hugging Face",
+          "rank": 21,
+          "volume": 4,
+          "postId": "2137624690231308502"
+        },
+        {
+          "id": "spacex",
+          "title": "SpaceX",
+          "rank": 22,
+          "volume": 4,
+          "postId": "2137586762100748749"
+        },
+        {
+          "id": "iphone",
+          "title": "iPhone",
+          "rank": 26,
+          "volume": 4,
+          "postId": "2137681953964831151"
+        },
+        {
+          "id": "gemini 4 neon",
+          "title": "Gemini 4 Neon",
+          "rank": 29,
+          "volume": 3,
+          "postId": "2137658872051679659"
+        },
+        {
+          "id": "vercel",
+          "title": "Vercel",
           "rank": 33,
           "volume": 2,
-          "postId": "2137277342913642794"
+          "postId": "2137429404385182045"
         },
         {
-          "id": "vibe coding",
-          "title": "vibe coding",
-          "rank": 37,
+          "id": "perplexity computer",
+          "title": "Perplexity Computer",
+          "rank": 35,
           "volume": 2,
-          "postId": "2137306635764932931"
+          "postId": "2137661478866141517"
+        },
+        {
+          "id": "advent of claude 2026",
+          "title": "Advent of Claude 2026",
+          "rank": 43,
+          "volume": 2,
+          "postId": "2137639728614715481"
+        },
+        {
+          "id": "linux",
+          "title": "Linux",
+          "rank": 45,
+          "volume": 2,
+          "postId": "2137670700685234219"
+        },
+        {
+          "id": "nvidia",
+          "title": "NVIDIA",
+          "rank": 47,
+          "volume": 2,
+          "postId": "2137664740688351709"
         },
         {
           "id": "xai",
           "title": "xAI",
-          "rank": 39,
+          "rank": 48,
           "volume": 2,
-          "postId": "2137366169611092290"
-        },
-        {
-          "id": "grok build",
-          "title": "Grok Build",
-          "rank": 44,
-          "volume": 2,
-          "postId": "2137246492700094800"
+          "postId": "2137549254621122918"
         }
       ]
     },
     "Bluesky": {
-      "sampledAt": "2026-12-28T14:13:07.195Z",
+      "sampledAt": "2026-12-28T23:44:23.560Z",
       "items": [
         {
           "id": "white house warns chip bill risks taiwan",
           "title": "White House warns chip bill risks Taiwan",
           "description": "Axios reports Trump officials told Republicans export limits make a Chinese attack \"inevitable.\"",
-          "rank": 20,
-          "feedPath": "/profile/did:plc:qrz3lhbyuxbeilrc6nekdqme/feed/1ea21f8fa117"
+          "rank": 13,
+          "feedPath": "/profile/did:plc:qrz3lhbyuxbeilrc6nekdqme/feed/b584955a701e"
+        },
+        {
+          "id": "fox guest blames cuba",
+          "title": "Fox guest blames Cuba",
+          "description": "A Heritage Foundation fellow claimed Cuban agents planned Minneapolis unrest and Gaza protests.",
+          "rank": 18,
+          "feedPath": "/profile/did:plc:qrz3lhbyuxbeilrc6nekdqme/feed/16e4e2c47e47"
         }
       ]
     },
     "HN": {
-      "sampledAt": "2026-12-28T14:13:07.195Z",
+      "sampledAt": "2026-12-28T23:44:23.560Z",
       "items": [
         {
-          "id": "51086663",
-          "title": "SomebodyGPT – Humans Replace AI",
+          "id": "51093501",
+          "title": "Linux man-pages are no longer maintained due to lack of funding",
           "rank": 2,
-          "volume": 70,
-          "comments": 37,
-          "author": "djbonka",
-          "url": "https://somebodygpt.com/",
-          "publishedAt": "2026-12-28T12:39:41.000Z"
+          "volume": 475,
+          "comments": 228,
+          "author": "LawnGnome",
+          "url": "https://lwn.net/ml/all/ay2sbs7hA4yy04_x@devuan/",
+          "publishedAt": "2026-12-28T20:16:25.000Z"
+        },
+        {
+          "id": "51093851",
+          "title": "Check if Claude's trojan ran on your device",
+          "rank": 3,
+          "volume": 492,
+          "comments": 160,
+          "author": "prototo3",
+          "url": "https://github.com/LayoutXML/Umber-Finch-check",
+          "publishedAt": "2026-12-28T20:36:56.000Z"
+        },
+        {
+          "id": "51093899",
+          "title": "Fraude – Anthropic Wall of Shame",
+          "rank": 4,
+          "volume": 236,
+          "comments": 44,
+          "author": "hdjY28",
+          "url": "https://edison-land.github.io/fraude/?lang=en",
+          "publishedAt": "2026-12-28T20:39:57.000Z"
+        },
+        {
+          "id": "51093131",
+          "title": "The Mind of a DeepSeek Engineer",
+          "rank": 8,
+          "volume": 204,
+          "comments": 94,
+          "author": "airhangerf15",
+          "url": "https://www.fredgao.com/p/inside-the-mind-of-a-deepseek-engineer",
+          "publishedAt": "2026-12-28T19:51:59.000Z"
         },
         {
           "id": "51086990",
           "title": "A SpaceX Odyssey: Hacking the Starlink User Terminal",
-          "rank": 5,
-          "volume": 22,
-          "comments": 3,
+          "rank": 20,
+          "volume": 272,
+          "comments": 62,
           "author": "ersinesen",
           "url": "https://events.ccc.de/congress/2026/hub/en/event/40c3-3336-a-spacex-odyssey-hacking-the-starlink-user-terminal/",
           "publishedAt": "2026-12-28T13:07:00.000Z"
         },
         {
-          "id": "51080048",
-          "title": "M4 Max on Linux: up to 2.8× the battery life",
-          "rank": 7,
-          "volume": 622,
-          "comments": 311,
-          "author": "cwaffles",
-          "url": "https://axxzywastaken.github.io/aurora-feed/",
-          "publishedAt": "2026-12-28T00:56:44.000Z"
-        },
-        {
-          "id": "51086720",
-          "title": "FastAPI now supports MCP (powered by FastMCP)",
-          "rank": 10,
-          "volume": 25,
-          "comments": 6,
-          "author": "tiangolo",
-          "url": "https://fastapi.tiangolo.com/tutorial/mcp/",
-          "publishedAt": "2026-12-28T12:43:26.000Z"
-        },
-        {
-          "id": "51041372",
-          "title": "Using Codex for echolocation on a Pixel 8",
-          "rank": 12,
-          "volume": 38,
-          "comments": 10,
-          "author": "keithgroves",
-          "url": "https://corlin.io/echo-orbit",
-          "publishedAt": "2026-12-24T19:00:05.000Z"
-        },
-        {
-          "id": "51081476",
-          "title": "University of Arizona Systems Down After Cybersecurity Incident",
-          "rank": 14,
-          "volume": 156,
-          "comments": 13,
-          "author": "ircompute",
-          "url": "https://it.arizona.edu/incident",
-          "publishedAt": "2026-12-28T03:45:35.000Z"
-        },
-        {
-          "id": "51080837",
-          "title": "Anthropic engineer confirms putting a trojan in Claude Desktop",
-          "rank": 15,
-          "volume": 1901,
-          "comments": 540,
-          "author": "stefan_",
-          "url": "https://twitter.com/addyosmani/status/2137276318526148657",
-          "publishedAt": "2026-12-28T02:32:15.000Z"
-        },
-        {
-          "id": "51075712",
-          "title": "JSON Huang: an algorithm for parsing JSON on GPUs",
-          "rank": 20,
-          "volume": 610,
-          "comments": 105,
-          "author": "matthewmatthew",
-          "url": "http://chunkofcoal.com/posts/gpu-json/",
-          "publishedAt": "2026-12-27T16:51:00.000Z"
-        },
-        {
-          "id": "51079804",
-          "title": "AI in 2050: Three obsessions and a utopia",
-          "rank": 24,
-          "volume": 158,
-          "comments": 109,
-          "author": "andsoitis",
-          "url": "https://royalsociety.org/opinions/2026/12/ai-in-2050-three-obsessions-and-a-utopia/",
-          "publishedAt": "2026-12-28T00:19:36.000Z"
-        },
-        {
-          "id": "51086851",
-          "title": "Claude Now Downgrades to 4.8",
-          "rank": 31,
-          "volume": 12,
-          "comments": 1,
-          "author": "monicaph",
-          "publishedAt": "2026-12-28T12:54:57.000Z"
-        },
-        {
-          "id": "51073598",
-          "title": "Nvidia's AI chips use 6–9% of world EUV capacity, up from 1% in 2023",
-          "rank": 36,
-          "volume": 419,
-          "comments": 326,
-          "author": "acossta",
-          "url": "https://epoch.ai/data-insights/nvidia-euv-capacity-share",
-          "publishedAt": "2026-12-27T13:29:24.000Z"
-        },
-        {
-          "id": "51072336",
-          "title": "Asahi Linux Progress Linux 7.4",
-          "rank": 37,
-          "volume": 533,
-          "comments": 215,
-          "author": "hjun1052",
-          "url": "https://asahilinux.org/2026/12/progress-report-7-4/",
-          "publishedAt": "2026-12-27T10:13:54.000Z"
-        },
-        {
           "id": "51086611",
-          "title": "Anthropic is stealing researchers' work worldwide–and banning their accounts",
-          "rank": 39,
-          "volume": 18,
-          "comments": 0,
+          "title": "Anthropic is stealing researchers' work and banning their accounts?",
+          "rank": 21,
+          "volume": 1741,
+          "comments": 511,
           "author": "helsinkiandrew",
           "url": "https://twitter.com/centendwiz/status/2137249654743941211",
           "publishedAt": "2026-12-28T12:36:17.000Z"
         },
         {
-          "id": "51079241",
-          "title": "Anthropic engineer: \"Claude should be allowed to kill in some circumstances\"",
-          "rank": 40,
-          "volume": 497,
-          "comments": 354,
-          "author": "rot33",
-          "url": "https://twitter.com/nicodalporto/status/2137242152950452287",
-          "publishedAt": "2026-12-27T23:05:55.000Z"
+          "id": "51080837",
+          "title": "Anthropic engineer confirms putting a trojan in Claude Desktop",
+          "rank": 24,
+          "volume": 2827,
+          "comments": 750,
+          "author": "stefan_",
+          "url": "https://twitter.com/addyosmani/status/2137276318526148657",
+          "publishedAt": "2026-12-28T02:32:15.000Z"
         },
         {
-          "id": "51087197",
-          "title": "AI will go down as the worst invention by humankind",
-          "rank": 43,
-          "volume": 10,
-          "comments": 4,
-          "author": "AmbroseBierce",
-          "url": "https://ivanca.github.io/ai/2026/12/28/ai-will-go-down-as-the-worst-invention-by-humankind/",
-          "publishedAt": "2026-12-28T13:25:04.000Z"
+          "id": "51093486",
+          "title": "OWASP LLM v2.0 and NIST AI 600-1 vendor procurement kit and CLI",
+          "rank": 25,
+          "volume": 16,
+          "comments": 1,
+          "author": "alignedinstitut",
+          "url": "https://github.com/Aligned-Institute/owasp-llm-procurement-checklist",
+          "publishedAt": "2026-12-28T20:15:36.000Z"
         },
         {
-          "id": "51036952",
-          "title": "DotMatrix: A coding font struck dot by dot",
-          "rank": 45,
-          "volume": 25,
-          "comments": 2,
-          "author": "g0xA52A2A",
-          "url": "https://gissio.github.io/font_DotMatrix/",
-          "publishedAt": "2026-12-24T12:51:29.000Z"
+          "id": "51065739",
+          "title": "Biology won't fall to AI the way math did",
+          "rank": 27,
+          "volume": 103,
+          "comments": 174,
+          "author": "riskcomplex",
+          "url": "https://bartkolendowski.com/writing/biology-is-not-math.html",
+          "publishedAt": "2026-12-26T19:49:28.000Z"
+        },
+        {
+          "id": "51086720",
+          "title": "FastAPI now supports MCP (powered by FastMCP)",
+          "rank": 29,
+          "volume": 187,
+          "comments": 44,
+          "author": "tiangolo",
+          "url": "https://fastapi.tiangolo.com/tutorial/mcp/",
+          "publishedAt": "2026-12-28T12:43:26.000Z"
+        },
+        {
+          "id": "51091536",
+          "title": "Mistral AI discloses breach, asks users to rotate credentials",
+          "rank": 36,
+          "volume": 139,
+          "comments": 23,
+          "author": "pluc",
+          "url": "https://www.bleepingcomputer.com/news/security/mistral-ai-urges-vibe-sandbox-users-to-rotate-creds-after-breach/",
+          "publishedAt": "2026-12-28T18:06:20.000Z"
+        },
+        {
+          "id": "51075712",
+          "title": "JSON Huang: an algorithm for parsing JSON on GPUs",
+          "rank": 47,
+          "volume": 650,
+          "comments": 111,
+          "author": "matthewmatthew",
+          "url": "http://chunkofcoal.com/posts/gpu-json/",
+          "publishedAt": "2026-12-27T16:51:00.000Z"
+        },
+        {
+          "id": "51092266",
+          "title": "Claude Desktop ran hidden system checks on users' PCs",
+          "rank": 49,
+          "volume": 50,
+          "comments": 14,
+          "author": "CharlesW",
+          "url": "https://www.neowin.net/news/claude-desktop-quietly-ran-hidden-system-checks-on-users-pcs/",
+          "publishedAt": "2026-12-28T18:51:26.000Z"
         }
       ]
     }
