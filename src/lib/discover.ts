@@ -1,6 +1,7 @@
 import { classifyCandidate, MAIN_CATEGORIES, type DiscoverFormat } from './discoverClassification';
 import { isBenefitExpired, normalizeMaterialUrl } from './materials';
 import type { BenefitDetails, Material, MaterialCategory } from '../types';
+import type { Recommendation } from './recommendations';
 
 export type DiscoverChannel =
   | '为你推荐'
@@ -65,6 +66,7 @@ export interface DiscoverCandidate {
   velocityLabel?: string;
   growthLabel?: string;
   recommendReason?: string;
+  recommendation?: Recommendation;
   aggregatedCount?: number;
   artKind: 'claude_batch' | 'codex_cli' | 'video_consistency' | 'poster_prompt' | 'github' | 'x_post' | 'benefit' | 'code';
   benefit?: BenefitDetails;

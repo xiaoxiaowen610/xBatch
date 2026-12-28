@@ -38,6 +38,7 @@ import { Modal } from './Modal';
 import './topic-research.css';
 
 interface TopicResearchModalProps {
+  onCompare?: (items: TopicSearchHit[]) => void;
   initialTopic?: string;
   initialItems?: MergeableSourceItem[];
   localMaterials: Material[];
@@ -106,6 +107,7 @@ function hitToMergeItem(hit: TopicSearchHit): MergeableSourceItem {
 }
 
 export function TopicResearchModal({
+  onCompare,
   initialTopic = '',
   initialItems = [],
   localMaterials,
@@ -158,6 +160,10 @@ export function TopicResearchModal({
     [hits, selectedKeys],
   );
   const selectedMergeItems = useMemo(() => selectedHits.map(hitToMergeItem), [selectedHits]);
+  function compareSelected() {
+    if (step !== 'prompt') onCompare?.(selectedHits);
+    setStep('prompt');
+  }
 
   const unextractedSelected = useMemo(
     () => selectedHits.filter((hit) => hit.url && !hit.article?.markdown),
@@ -376,7 +382,7 @@ export function TopicResearchModal({
             role="tab"
             aria-selected={step === 'prompt'}
             className={step === 'prompt' ? 'is-active' : ''}
-            onClick={() => setStep('prompt')}
+            onClick={compareSelected}
           >
             2 · 拆解指令
           </button>
@@ -557,7 +563,7 @@ export function TopicResearchModal({
                   type="button"
                   className="button button-primary"
                   disabled={selectedHits.length === 0 || Boolean(extractProgress)}
-                  onClick={() => setStep('prompt')}
+                  onClick={compareSelected}
                 >
                   下一步：对比观点 ({selectedHits.length} 篇) <ArrowRight size={15} />
                 </button>

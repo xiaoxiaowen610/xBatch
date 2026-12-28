@@ -422,6 +422,7 @@ export default function App() {
           discovery={discovery}
           signedIn={Boolean(workspace.session)}
           materials={workspace.materials}
+          topicMaterials={workspace.topicMaterials}
           drafts={workspace.drafts}
           publications={workspace.publications}
           entries={workspace.entries}
@@ -810,6 +811,7 @@ export default function App() {
     {topicResearchState && (
       <TopicResearchModal
         initialTopic={topicResearchState.topicTitle}
+        onCompare={items => discovery.recordInterest('research', items)}
         initialItems={topicResearchState.items}
         localMaterials={workspace.materials}
         liveCandidates={liveDiscoverCandidates}

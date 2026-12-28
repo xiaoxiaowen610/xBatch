@@ -1,6 +1,7 @@
 import type { DiscoverCandidate, DiscoverTopicTag } from './discover';
 import { isBenefitTitle } from './discoverClassification';
 import { normalizeMaterialUrl } from './materials';
+import { isCreatorTopic } from './recommendationProfile';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -129,7 +130,7 @@ export async function loadHackerNewsRising(now = new Date()): Promise<DiscoverCa
 
     const isShowHn = Boolean(hit._tags?.includes('show_hn')) || /^Show HN:/i.test(title);
     // Keep high-signal AI / coding / indie items plus popular Show HN launches
-    if (!AI_OR_INDIE_SIGNAL.test(title) && !(isShowHn && points >= 15)) continue;
+    if (!AI_OR_INDIE_SIGNAL.test(title) && !isCreatorTopic(title) && !(isShowHn && points >= 15)) continue;
 
     const hnUrl = `https://news.ycombinator.com/item?id=${objectId}`;
     const targetUrl = safeHttpUrl(hit.url) || hnUrl;

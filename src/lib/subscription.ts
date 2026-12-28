@@ -2,12 +2,13 @@ import { loadTrendSnapshot } from './trendSnapshot';
 import { loadAihot } from './aihot';
 import { isBenefitTitle } from './discoverClassification';
 import { isMaterialSurge, type DiscoverCandidate, type DiscoverRoute, type DiscoverTopicTag, type QuotaBucket } from './discover';
-import { plainText } from './drafts';
+import { pickRecommendations, rankByInterest } from './recommendations';
+import { parseProfile, type InterestAction, type RecommendationProfile } from './recommendationProfile';
 import { loadGithubFeed } from './githubFeed';
 import { isBenefitExpired, normalizeMaterialUrl } from './materials';
 import { loadHackerNewsRising, loadHuggingFaceTrending, loadProductHuntDaily } from './risingFeeds';
-import { postKey, type Entries } from './routine';
-import type { Draft, Material, Publication } from '../types';
+import type { Entries } from './routine';
+import type { Draft, Material, Publication, TopicMaterial } from '../types';
 
 export type SubscriptionSourceId =
   | 'aihot'
@@ -30,9 +31,10 @@ export const ALL_SUBSCRIPTION_SOURCE_IDS: SubscriptionSourceId[] = [
   'official_rss',
 ];
 
-export type IgnoreFeedbackReason = '已写过相近主题' | '缺少实测空间' | '暂不关注该领域';
+export type IgnoreFeedbackReason = '已写过相近主题' | '缺少实测空间' | '暂不关注该领域' | '不感兴趣';
 
 export const IGNORE_FEEDBACK_REASONS: IgnoreFeedbackReason[] = [
+  '不感兴趣',
   '已写过相近主题',
   '缺少实测空间',
   '暂不关注该领域',
@@ -98,7 +100,8 @@ export interface SubscriptionSettings {
   personalizedOrder: boolean;
   onlyUnread?: boolean;
   customRssUrls: string[];
-  ignoreFeedback: Record<string, { reason: IgnoreFeedbackReason; topicTag: string; createdAt: string }>;
+  interests?: RecommendationProfile;
+  ignoreFeedback: Record<string, { reason: IgnoreFeedbackReason; topicTag: string; createdAt: string; title?: string }>;
 }
 
 export const SUBSCRIPTION_META_KEY = 'discoverSubscriptionSettings';
@@ -132,6 +135,7 @@ export function parseSubscriptionSettings(raw?: string): SubscriptionSettings {
         : [],
       dailyLimit,
       personalizedOrder: parsed.personalizedOrder !== false,
+      interests: parsed.interests ? parseProfile(parsed.interests) : undefined,
       onlyUnread: Boolean(parsed.onlyUnread),
       customRssUrls: Array.isArray(parsed.customRssUrls)
         ? parsed.customRssUrls.filter((u): u is string => typeof u === 'string' && Boolean(safePublicHttpUrl(u)))
@@ -512,6 +516,10 @@ const DEFAULT_QUOTA: Record<QuotaBucket, number> = {
 
 export interface PersonalizationContext {
   materials: Material[];
+  topicMaterials?: TopicMaterial[];
+  actions?: InterestAction[];
+  mode?: 'live' | 'example';
+  onlyUnread?: boolean;
   drafts: Draft[];
   publications: Publication[];
   entries: Entries;
@@ -525,7 +533,7 @@ export interface PersonalizationContext {
 export function rankForYouCandidates(
   allCandidates: DiscoverCandidate[],
   ctx: PersonalizationContext,
-): { items: DiscoverCandidate[]; isPersonalized: boolean; sampleCount: number } {
+): { items: DiscoverCandidate[]; top: DiscoverCandidate[]; isPersonalized: boolean; sampleCount: number } {
   const now = ctx.now ?? new Date();
   const blocked = new Set(ctx.settings.blockedAuthors.map((a) => a.trim().toLowerCase()).filter(Boolean));
   const savedByUrl = new Map<string, Material>();
@@ -547,50 +555,12 @@ export function rankForYouCandidates(
     ctx.materials.filter((m) => !m.deletedAt).length
     + activeDrafts.length
     + ctx.publications.length
-    + Object.keys(ctx.settings.ignoreFeedback).length;
+    + Object.keys(ctx.settings.ignoreFeedback).length
+    + (ctx.actions?.length ?? 0);
 
-  const isPersonalized = ctx.settings.personalizedOrder && sampleCount >= 3;
-
-  // Compute topic affinity & unanswered question signals
-  const topicScore = new Map<string, number>();
-  const topicHasQuestions = new Set<string>();
-  const topicHighPerf = new Set<string>();
-
-  for (const mat of ctx.materials) {
-    if (mat.deletedAt) continue;
-    const tag = mat.topicTag.trim();
-    if (!tag) continue;
-    topicScore.set(tag, (topicScore.get(tag) || 0) + 2);
-    if (mat.xResearch?.unansweredQuestions.trim()) {
-      topicScore.set(tag, (topicScore.get(tag) || 0) + 3);
-      topicHasQuestions.add(tag);
-    }
-  }
-  for (const draft of activeDrafts) {
-    const tag = draft.topic.trim();
-    if (tag) topicScore.set(tag, (topicScore.get(tag) || 0) + 2);
-  }
-  for (const pub of ctx.publications) {
-    const tag = pub.topic.trim();
-    if (!tag) continue;
-    topicScore.set(tag, (topicScore.get(tag) || 0) + 3);
-    const entry = ctx.entries[postKey(pub.draftId)];
-    const samples = entry && 'samples' in entry.value ? entry.value.samples : [];
-    if (samples.some((s) => (s.bookmarks ?? 0) >= 5 || (s.replies ?? 0) >= 2)) {
-      topicScore.set(tag, (topicScore.get(tag) || 0) + 4);
-      topicHighPerf.add(tag);
-    }
-  }
-  for (const fb of Object.values(ctx.settings.ignoreFeedback)) {
-    if (fb.reason === '暂不关注该领域' && fb.topicTag) {
-      topicScore.set(fb.topicTag, (topicScore.get(fb.topicTag) || 0) - 4);
-    }
-  }
-
-  const publishedTextCompact = [
-    ...ctx.publications.map((p) => `${p.title} ${p.body}`),
-    ...activeDrafts.map((d) => `${d.title} ${d.body}`),
-  ].map((s) => plainText(s).toLowerCase());
+  // The live board can start from explicit interests before there is any local history.
+  const isPersonalized = ctx.settings.personalizedOrder && ctx.mode !== 'example'
+    && (ctx.mode === 'live' || !!ctx.settings.interests || sampleCount >= 3);
 
   const describeDefaultReason = (cand: DiscoverCandidate) => {
     const parts: string[] = [];
@@ -651,81 +621,27 @@ export function rankForYouCandidates(
       slots.push({ ...item, recommendReason: describeDefaultReason(item) });
     }
     return {
+      top: [],
       items: slots.filter((item) => !ctx.mutedIds.has(item.id) && !isExpired(item)),
       isPersonalized: false,
       sampleCount,
     };
   }
 
-  // Personalized ranking
-  const scored = filteredPool
-    .filter((item) => !ctx.mutedIds.has(item.id) && !isExpired(item))
-    .map((cand, originalIndex) => {
-      let score = 0;
-      const reasons: string[] = [];
-
-      const affinity = topicScore.get(cand.topicTag) || 0;
-      score += affinity;
-      if (topicHighPerf.has(cand.topicTag)) {
-        reasons.push(`同类「${cand.topicTag}」帖收藏/讨论表现好`);
-      } else if (affinity >= 4) {
-        reasons.push(`常关注「${cand.topicTag}」`);
-      }
-      if (topicHasQuestions.has(cand.topicTag)) {
-        reasons.push('该领域有待答读者问题');
-      }
-      if (isSurging(cand)) {
-        score += 5;
-        reasons.push(cand.growthLabel!);
-      } else if ((cand.risingScore ?? 0) >= 80 && cand.velocityLabel) {
-        score += 3;
-        reasons.push(`热度飙升（${cand.velocityLabel}）`);
-      }
-      if ((cand.aggregatedCount ?? 1) > 1) {
-        score += 2;
-        reasons.push(`同事件聚合 ${cand.aggregatedCount} 源`);
-      }
-      if (cand.dayGroup === '今天') score += 2;
-      else if (cand.dayGroup === '昨天') score += 1;
-
-      if (readOf(cand)) {
-        score -= 18;
-      } else if (!isSurging(cand) && seenOf(cand) > 0) {
-        score -= Math.min(18, seenOf(cand) * 6);
-      }
-
-      const shortLower = cand.shortTitle.trim().toLowerCase();
-      const alreadyCovered = Boolean(
-        (cand.normalizedUrl && publishedTextCompact.some((txt) => txt.includes(cand.normalizedUrl.toLowerCase())))
-        || (shortLower.length >= 6 && publishedTextCompact.some((txt) => txt.includes(shortLower))),
-      );
-      if (alreadyCovered) {
-        score -= 6;
-        reasons.push('近期已有相近稿件，建议改写反例或边界');
-      }
-
-      return {
-        candidate: {
-          ...cand,
-          recommendReason: reasons.join(' · ') || describeDefaultReason(cand),
-        },
-        score,
-        originalIndex,
-      };
-    })
-    .sort((a, b) => b.score - a.score || a.originalIndex - b.originalIndex);
-
-  const seenEvents = new Set<string>();
-  const picked: DiscoverCandidate[] = [];
-  for (const entry of scored) {
-    if (seenEvents.has(entry.candidate.eventId)) continue;
-    seenEvents.add(entry.candidate.eventId);
-    picked.push(entry.candidate);
-    if (picked.length >= ctx.settings.dailyLimit) break;
-  }
-
+  const ranked = rankByInterest(filteredPool.filter(item => !isExpired(item)), ctx, extractCanonicalEventKey);
+  // Preserve the initial daily mix until three samples or the first explicit preference.
+  // The personal board always ranks the full pool.
+  const remaining = { ...DEFAULT_QUOTA };
+  const daily = sampleCount < 3 && !ctx.settings.interests
+    ? ranked.filter(item => {
+        if (!remaining[item.bucket]) return false;
+        remaining[item.bucket]--;
+        return true;
+      })
+    : ranked;
   return {
-    items: picked,
+    items: pickRecommendations(daily, ctx.settings.dailyLimit),
+    top: pickRecommendations(ranked, 10),
     isPersonalized: true,
     sampleCount,
   };

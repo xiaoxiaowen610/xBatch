@@ -30,6 +30,13 @@ function outlets(next = false, unavailable = '') {
 }
 
 describe('两小时趋势采集', () => {
+  it('保留技术主题的同义词和开发工具，过滤同名非技术话题，不改动原榜位置', async () => {
+    const feed = outlets();
+    const snapshot = await collectTrends(undefined, async url => String(url).includes('techtwitter.com')
+      ? Response.json({ source: 'tracked_graph', rows: ['World Cup video', 'LangGraph', 'Model Context Protocol', 'n8n', 'Storage Wars']
+        .map(name => xEntry(name, 9)) }) : feed(url), t0);
+    expect(snapshot.feeds.X?.items.map(row => row.rank)).toEqual([2, 3, 4]);
+  });
   it('保留过滤前的位置、按词去重、描述可命中；首采不虚构增长，链接限于安全地址', async () => {
     const first = await collectTrends(undefined, outlets(), t0);
     const { candidates, note } = parseTrendSnapshot(first, t0);

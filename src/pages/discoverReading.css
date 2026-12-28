@@ -70,6 +70,34 @@
 .rank-source-pill { display: inline-block; margin-right: 5px; padding: 1px 5px; border-radius: 4px; background: #eef3ff; color: #2b54c7; font-size: 10.5px; font-weight: 600; vertical-align: 1px; }
 
 .rank-switch { display: flex; margin-top: 12px; padding: 3px; background: #f1f4f9; border-radius: 9px; }
-.rank-switch button { flex: 1; min-height: 32px; font-size: 13px; color: #546583; border-radius: 7px; }
+.rank-switch button { flex: 1 1 auto; min-height: 32px; font-size: 12.5px; color: #546583; border-radius: 7px; white-space: nowrap; }
 .rank-switch button[aria-pressed="true"] { color: var(--blue-dark); font-weight: 600; background: white; box-shadow: 0 1px 4px #20356418; }
 .rank-sample-note { margin-top: 10px; line-height: 1.6; font-variant-numeric: tabular-nums; }
+.rec-options { margin-top: 9px; }
+.rec-options button { min-height: 28px; gap: 5px; }
+.rec-icon, .personal-rank-reason b { color: var(--blue); }
+.discover-rank-list .personal-rank-row { min-height: 60px; padding: 8px 0; }
+.personal-rank-row + .personal-rank-row { border-top: 1px solid var(--line); }
+.personal-rank-copy { display: grid; gap: 4px; line-height: 1.45; min-width: 0; }
+.personal-rank-reason { font-size: 11.5px; color: var(--muted); font-weight: 450; }
+.discover-rank-list .personal-rank-row small, .rec-score { padding: 3px 6px; color: var(--blue-dark); background: var(--blue-soft); border-radius: 6px; font-weight: 650; font-size: 12px; }
+.rec-score { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; vertical-align: middle; }
+.rec-explanation { display: grid; gap: 13px; padding: 15px; background: #f6f8fc; border-radius: 12px; overflow-wrap: anywhere; }
+.rec-explanation dl { margin: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+.rec-explanation dt, .rec-explanation small, .interest-sliders small { color: var(--muted); font-weight: 450; font-size: 12px; }
+.rec-explanation dd { margin: 4px 0 6px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.rec-track { height: 4px; background: #e2e8f6; border-radius: 6px; overflow: hidden; }
+.rec-track i { background: var(--blue); display: block; height: 100%; }
+.rec-explanation p { line-height: 1.65; }
+.interest-sliders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 28px; }
+.interest-sliders label { display: grid; font-size: 13px; min-width: 0; }
+.interest-sliders strong { color: var(--blue-dark); font-variant-numeric: tabular-nums; }
+.interest-sliders input[type="range"] { box-shadow: none; padding: 0; border: none; height: 28px; margin: 0; width: 100%; min-width: 0; cursor: pointer; accent-color: var(--blue); }
+.interest-editor .modal-actions { margin-top: 0; }
+@media (max-width: 600px) {
+  .rec-explanation dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .interest-sliders { grid-template-columns: minmax(0, 1fr); }
+  .interest-sliders input[type="range"] { height: 34px; }
+  .interest-editor .modal-actions { position: sticky; bottom: 0; background: white; padding: 10px 0; }
+  .rank-switch button { font-size: 12px; min-height: 38px; }
+}

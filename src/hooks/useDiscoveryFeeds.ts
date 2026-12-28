@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getMetaValues, setMeta } from '../lib/db';
 import type { DiscoverCandidate } from '../lib/discover';
+import { ACTIONS_KEY, MAX_ACTIONS, parseActions, type InterestAction } from '../lib/recommendationProfile';
 import {
   applyMultiSampleGrowth,
   DEFAULT_OFFICIAL_RSS_FEEDS,
@@ -82,7 +83,7 @@ function emptySources() {
   return Object.fromEntries<SourceRuntimeState>(SOURCE_DEFS.map(def => [def.id, { ...def, paused: false, candidates: [] }])) as Record<SubscriptionSourceId, SourceRuntimeState>;
 }
 
-// App 保持该状态，跨页面复用本次会话的候选。落盘仅保存设置、阅读进度与增速/曝光快照。
+// 候选池跨页面复用。设置、阅读进度、学习记录与增速和曝光快照保存在本机。
 export function useDiscoveryFeeds(ready: boolean, signedIn: boolean, onDiscovery: boolean, automatic = true) {
   const [settings, setSettings] = useState<SubscriptionSettings>(defaultSubscriptionSettings);
   const [sourceStates, setSourceStates] = useState(emptySources);
@@ -90,6 +91,8 @@ export function useDiscoveryFeeds(ready: boolean, signedIn: boolean, onDiscovery
   const [refreshError, setRefreshError] = useState('');
   const [storageError, setStorageError] = useState('');
   const [readKeys, setReadKeys] = useState(new Set<string>());
+  const [interestActions, setInterestActions] = useState<InterestAction[]>([]);
+  const actionsRef = useRef<InterestAction[]>([]);
   const [newKeys, setNewKeys] = useState(new Set<string>());
   const [seenCounts, setSeenCounts] = useState<Record<string, number>>({});
   const known = useRef(new Set<string>());
@@ -105,7 +108,7 @@ export function useDiscoveryFeeds(ready: boolean, signedIn: boolean, onDiscovery
   useEffect(() => {
     if (!ready) return;
     const current = ++session.current;
-    void getMetaValues([SUBSCRIPTION_META_KEY, KNOWN, READ, SIGNALS, SEEN]).then(([raw, seenKnown, read, rawSignals, rawSeen]) => {
+    void getMetaValues([SUBSCRIPTION_META_KEY, KNOWN, READ, SIGNALS, SEEN, ACTIONS_KEY]).then(([raw, seenKnown, read, rawSignals, rawSeen, actions]) => {
       if (current !== session.current) return;
       const prefs = parseSubscriptionSettings(raw);
       settingsRef.current = prefs;
@@ -115,6 +118,8 @@ export function useDiscoveryFeeds(ready: boolean, signedIn: boolean, onDiscovery
       setSourceStates(states);
       known.current = eventKeys(seenKnown);
       reads.current = eventKeys(read);
+      actionsRef.current = parseActions(actions);
+      setInterestActions(actionsRef.current);
       setReadKeys(reads.current);
       setNewKeys(new Set());
       history.current = parseSignalHistory(rawSignals);
@@ -147,6 +152,26 @@ export function useDiscoveryFeeds(ready: boolean, signedIn: boolean, onDiscovery
       return states;
     });
     save(SUBSCRIPTION_META_KEY, next);
+  }
+
+  function storeActions(actions: InterestAction[]) {
+    actionsRef.current = actions;
+    setInterestActions(actions);
+    save(ACTIONS_KEY, actions);
+  }
+
+  // Explicit visits and research only. Batch "mark read" and impressions never train the profile.
+  function recordInterest(kind: InterestAction['kind'], items: { normalizedUrl: string; title: string; topicTag: string }[]) {
+    if (!settingsRef.current.personalizedOrder || !items.length) return;
+    const actions = new Map(actionsRef.current.map(a => [a.key, a]));
+    const at = new Date().toISOString();
+    for (const item of items) {
+      const key = item.normalizedUrl;
+      if (!key || (actions.get(key)?.kind === 'research' && kind === 'read')) continue;
+      actions.delete(key);
+      actions.set(key, { kind, key, title: item.title.slice(0, 200), topic: item.topicTag, at });
+    }
+    storeActions([...actions.values()].slice(-MAX_ACTIONS));
   }
 
   function markRead(items: DiscoverCandidate[], read = true) {
@@ -256,6 +281,9 @@ export function useDiscoveryFeeds(ready: boolean, signedIn: boolean, onDiscovery
     refresh,
     feedError,
     readKeys,
+    interestActions,
+    recordInterest,
+    clearInterests: () => storeActions([]),
     markRead,
     newKeys,
     seenCounts,
