@@ -23,7 +23,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/__xbatch_')) return;
+  if (url.pathname.startsWith('/__xbatch_') || url.pathname === BASE_PATH + 'rising.json') return;
   if (request.mode === 'navigate') {
     event.respondWith(fetch(request).then(async (response) => {
       if (response.ok) await (await caches.open(CACHE)).put(BASE_PATH, response.clone());

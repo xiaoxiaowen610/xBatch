@@ -118,3 +118,36 @@ it('超过五分钟再进入发现会刷新，失败保留上次内容并支持�
   expect(await within(stream3).findByText('demo/recovered')).toBeInTheDocument();
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
+it('手机热榜可切换两小时榜并回到原帖，信息流中的重复 HN 文章只展示一次', async () => {
+  window.history.replaceState(null, '', '/#discover');
+  await setMeta(SUBSCRIPTION_META_KEY, JSON.stringify({
+    pausedSources: ALL_SUBSCRIPTION_SOURCE_IDS.filter(id => !['hacker_news', 'trend_snapshot'].includes(id)),
+  }));
+  const now = new Date().toISOString();
+  const title = 'Show HN: Open source AI compiler';
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.includes('hn.algolia.com')) return Response.json({ hits: [
+      { objectID: '44', title, url: 'https://example.org/compiler', points: 52, created_at: now },
+    ] });
+    return Response.json({
+      version: 1, generatedAt: now, feeds: {
+        X: { sampledAt: now, items: [{ title: 'OpenAI', id: 'openai', postId: '1234', volume: 8, rank: 1 }] },
+        Bluesky: { sampledAt: now, items: [] },
+        HN: { sampledAt: now, items: [{ title, id: '44', url: 'https://example.org/compiler', volume: 49, rank: 4 }] },
+      },
+    });
+  }));
+  render(<App />);
+  expect(await screen.findByText('本次新增 2 条')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: '全部' }));
+  expect(within(screen.getByRole('tabpanel')).getAllByText(title)).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: '热榜' }));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: '两小时上升榜' }));
+  expect(within(dialog).getByText(/X 1 · Bluesky 0 · HN 1/)).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: /OpenAI/ }));
+  const detail = await screen.findByRole('dialog', { name: '选题线索详情' });
+  expect(within(detail).getByRole('link', { name: /最近的原帖/ })).toHaveAttribute('href', 'https://x.com/i/status/1234');
+  expect(within(detail).getByText(/不能代表 X 全站热搜/)).toBeInTheDocument();
+});

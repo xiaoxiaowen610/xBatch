@@ -1,0 +1,92 @@
+import { describe, expect, it, vi } from 'vitest';
+import { collectTrends } from '../../scripts/collect-trends.mts';
+import { buildHotRankList } from './discover';
+import { applyMultiSampleGrowth } from './subscription';
+import { loadTrendSnapshot, parseTrendSnapshot, type TrendSnapshot } from './trendSnapshot';
+
+const t0 = new Date('2026-12-28T02:00:00Z');
+const later = (hours: number) => new Date(t0.getTime() + hours * 3600_000);
+const xEntry = (name: string, volume: number) => ({ entity: { name }, volume, latest: { xPostId: '123' } });
+function outlets(next = false, unavailable = '') {
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (unavailable && url.includes(unavailable)) return new Response(null, { status: 503 });
+    if (url.includes('techtwitter.com')) {
+      return Response.json({ source: 'tracked_graph', rows: next
+        ? [xEntry('OpenAI', 8), xEntry('Codex', 5)]
+        : [xEntry('Baseball', 20), xEntry('OpenAI', 4), xEntry('openai', 1), xEntry('Travel fair', 1)] });
+    }
+    if (url.includes('bsky.app')) {
+      const topic = { topic: 'Release news', description: 'Claude Code now supports MCP', link: '/profile/did:plc:abc/feed/q1' };
+      return Response.json({ topics: next ? [topic] : [{ topic: 'Cuba' }, { topic: 'Cup final' }, topic] });
+    }
+    if (url.endsWith('/topstories.json')) return Response.json(next ? [1, 2, 3] : [2, 1, 3]);
+    const id = Number(url.match(/item\/(\d+)/)?.[1]);
+    return Response.json({
+      id, title: id === 1 ? 'Build an open source AI compiler' : 'Final game results',
+      type: 'story', score: next ? 150 : 125, descendants: next ? 50 : 20, by: 'tester', url: 'javascript:alert(1)',
+    });
+  });
+}
+
+describe('两小时趋势采集', () => {
+  it('保留过滤前的位置、按词去重、描述可命中；首采不虚构增长，链接限于安全地址', async () => {
+    const first = await collectTrends(undefined, outlets(), t0);
+    const { candidates, note } = parseTrendSnapshot(first, t0);
+    expect(note).toBe('X 1 · Bluesky 1 · HN 1');
+    expect(candidates.map(item => item.velocityLabel)).toEqual(['首采 #2', '首采 #2', '首采 #3']);
+    expect(candidates[0].relatedSources?.[0].url).toBe('https://x.com/i/status/123');
+    expect(candidates[1].url).toBe('https://news.ycombinator.com/item?id=1');
+    expect(candidates[2].relatedSources?.[0].url).toBe('https://bsky.app/profile/did:plc:abc/feed/q1');
+    expect(first.feeds.Bluesky?.items[0].volume).toBeUndefined();
+  });
+
+  it('相邻快照比较排名、帖子、分数和评论；刷新同一快照不会二次放大', async () => {
+    const first = await collectTrends(undefined, outlets(), t0);
+    const second = await collectTrends(first, outlets(true), later(2));
+    const { candidates } = parseTrendSnapshot(second, later(2));
+    expect(candidates[0].source).toBe('HN');
+    expect(candidates[0].excerpt).toContain('↑1 位，+25 分，+30 评');
+    expect(candidates.find(item => item.title === 'OpenAI')?.excerpt).toContain('↑1 位，+4 帖');
+    expect(candidates.find(item => item.source === 'Bluesky')?.velocityLabel).toBe('↑2 位');
+    expect(candidates.find(item => item.title === 'Codex')?.velocityLabel).toBe('新入榜');
+    expect(applyMultiSampleGrowth(candidates, new Map())).toEqual(candidates);
+    const repeat = await collectTrends(second, outlets(true), later(2.1));
+    expect(repeat.feeds.X?.sampledAt).toBe(second.feeds.X?.sampledAt);
+    const gap = await collectTrends(second, outlets(true), later(10));
+    expect(gap.feeds.X?.previousAt).toBeUndefined();
+  });
+
+  it('区分空榜、单源降级、过期和全部失败，不把旧快照说成新增长', async () => {
+    const first = await collectTrends(undefined, outlets(), t0);
+    const partial = await collectTrends(first, outlets(true, 'techtwitter'), later(2));
+    const parsed = parseTrendSnapshot(partial, later(2));
+    expect(parsed.warning).toContain('X 沿用上次采样');
+    expect(parsed.candidates.find(item => item.source === 'X')).toMatchObject({ velocityLabel: '上次快照', risingScore: 0 });
+    expect(parseTrendSnapshot(partial, later(7)).candidates.some(item => item.source === 'X')).toBe(false);
+    const empty = await collectTrends(first, async () => Response.json({ topics: [] }), later(2));
+    expect(empty.feeds.Bluesky?.items).toEqual([]);
+    await expect(collectTrends(first, outlets(false, 'https:'), later(2))).rejects.toThrow('All trend sources failed');
+  });
+
+  it('HN 个别详情失败仍保留其余结果，下一轮补回的条目不报新入榜', async () => {
+    const first = await collectTrends(undefined, outlets(false, '/item/1.json'), t0);
+    expect(first.feeds.HN?.partial).toBe(true);
+    const second = await collectTrends(first, outlets(true), later(2));
+    expect(parseTrendSnapshot(second, later(2)).candidates.find(item => item.source === 'HN')?.velocityLabel).toBe('暂无对照');
+  });
+
+  it('只有一个源时仍能填满十个位置，缺失来源单独提示', async () => {
+    const payload: TrendSnapshot = { version: 1, generatedAt: t0.toISOString(), feeds: {
+      X: { sampledAt: t0.toISOString(), items: Array.from({ length: 14 }, (_, i) => ({
+        id: 'gpt-' + i, title: 'GPT ' + i, rank: i + 1, volume: 16 - i, postId: 'bad',
+      })) },
+    } };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(payload)));
+    const result = await loadTrendSnapshot(t0);
+    expect(result.warning).toContain('Bluesky');
+    expect(result.candidates[0].relatedSources).toHaveLength(1);
+    expect(buildHotRankList(result.candidates)).toHaveLength(10);
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('rising.json'), expect.objectContaining({ cache: 'no-store' }));
+  });
+});

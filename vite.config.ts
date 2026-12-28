@@ -204,7 +204,7 @@ function serviceWorkerPrecache(): Plugin {
       if (!existsSync(swPath) || !existsSync(indexPath)) return;
       const files = walkFiles(outDir)
         .map((file) => relative(outDir, file).split('\\').join(posix.sep))
-        .filter((rel) => rel !== 'sw.js' && rel !== 'index.html' && !rel.endsWith('.map'))
+        .filter((rel) => rel !== 'sw.js' && rel !== 'index.html' && rel !== 'rising.json' && !rel.endsWith('.map'))
         .sort();
       const hash = createHash('sha256');
       hash.update(readFileSync(indexPath));

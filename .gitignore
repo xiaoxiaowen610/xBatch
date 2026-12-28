@@ -6,3 +6,5 @@ data/
 !.env.example
 .DS_Store
 *.tsbuildinfo
+/public/rising.json
+/public/rising.json.tmp

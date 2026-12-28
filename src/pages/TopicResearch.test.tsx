@@ -208,6 +208,7 @@ it('archives comparison report into a topic folder and supports handing off an e
   });
   fireEvent.click(screen.getByRole('button', { name: '解析对比面板' }));
   fireEvent.click(await screen.findByRole('button', { name: '归档到选题工作夹' }));
+  await screen.findByText('已将「Agent Skills」的对比结论与实测方案归档到选题工作夹');
 
   await waitFor(async () => {
     const ideas = await loadIdeasWorkspace();

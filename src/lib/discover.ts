@@ -48,7 +48,7 @@ export interface DiscoverCandidate {
   query: string;
   url: string;
   normalizedUrl: string;
-  source: 'AIHOT' | 'GitHub' | 'HN' | 'HuggingFace' | 'ProductHunt' | 'X' | '官方' | 'RSS';
+  source: 'AIHOT' | 'GitHub' | 'HN' | 'HuggingFace' | 'ProductHunt' | 'X' | 'Bluesky' | '官方' | 'RSS';
   author: string;
   category: MaterialCategory;
   topicTag: Exclude<DiscoverTopicTag, '全部'>;
@@ -423,12 +423,18 @@ export function buildHotRankList(candidates: DiscoverCandidate[]): HotRankEntry[
       .sort((a, b) => scoreOf(b) - scoreOf(a));
 
     const sourceCounts = new Map<string, number>();
+    const prioritized: DiscoverCandidate[] = [];
+    const overflow: DiscoverCandidate[] = [];
     for (const item of sorted) {
       if (seenEvents.has(item.eventId)) continue;
-      const srcCount = sourceCounts.get(item.source) || 0;
-      if (srcCount >= 4 && sorted.length > 10) continue;
       seenEvents.add(item.eventId);
-      sourceCounts.set(item.source, srcCount + 1);
+      const count = sourceCounts.get(item.source) || 0;
+      if (count >= 4 && sorted.length > 10) overflow.push(item);
+      else prioritized.push(item);
+      sourceCounts.set(item.source, count + 1);
+    }
+    // Fill any remaining slots when only one or two sources have matches.
+    for (const item of [...prioritized, ...overflow]) {
       ranked.push({
         rank: ranked.length + 1,
         candidateId: item.id,

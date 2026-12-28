@@ -21,7 +21,7 @@ const HF_PIPELINE_ZH: Record<string, string> = {
   'feature-extraction': '向量嵌入模型',
 };
 
-function dateMeta(date: Date, now: Date) {
+export function dateMeta(date: Date, now: Date) {
   const age = now.getTime() - date.getTime();
   if (!Number.isFinite(age) || age < -HOUR_MS || age > 30 * DAY_MS) return undefined;
   const days = Math.max(
@@ -48,7 +48,7 @@ function dateMeta(date: Date, now: Date) {
   };
 }
 
-function safeHttpUrl(raw?: unknown): string {
+export function safeHttpUrl(raw?: unknown): string {
   if (typeof raw !== 'string') return '';
   try {
     const parsed = new URL(raw.trim());
@@ -59,7 +59,7 @@ function safeHttpUrl(raw?: unknown): string {
   }
 }
 
-function inferTopic(text: string): Exclude<DiscoverTopicTag, '全部'> {
+export function inferTopic(text: string): Exclude<DiscoverTopicTag, '全部'> {
   if (/video|sora|veo|kling|runway|luma|comfyui|视频|分镜/i.test(text)) return '视频制作';
   if (/image|flux|diffusion|imagen|生图|绘图/i.test(text)) return '绘图';
   if (/saas|vps|landing|show hn|indie|startup|建站|独立开发/i.test(text)) return '建站';

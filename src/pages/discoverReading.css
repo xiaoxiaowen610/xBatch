@@ -68,3 +68,8 @@
 .discover-read-state[aria-pressed="true"] { color: var(--muted); font-weight: normal; }
 .discover-read-state[aria-pressed="true"]::before { background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
 .rank-source-pill { display: inline-block; margin-right: 5px; padding: 1px 5px; border-radius: 4px; background: #eef3ff; color: #2b54c7; font-size: 10.5px; font-weight: 600; vertical-align: 1px; }
+
+.rank-switch { display: flex; margin-top: 12px; padding: 3px; background: #f1f4f9; border-radius: 9px; }
+.rank-switch button { flex: 1; min-height: 32px; font-size: 13px; color: #546583; border-radius: 7px; }
+.rank-switch button[aria-pressed="true"] { color: var(--blue-dark); font-weight: 600; background: white; box-shadow: 0 1px 4px #20356418; }
+.rank-sample-note { margin-top: 10px; line-height: 1.6; font-variant-numeric: tabular-nums; }

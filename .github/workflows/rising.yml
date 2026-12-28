@@ -1,0 +1,52 @@
+name: Refresh rising topics
+
+on:
+  schedule:
+    - cron: '17 */2 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/rising.yml
+      - scripts/collect-trends.mts
+
+permissions:
+  contents: write
+
+concurrency:
+  group: xbatch-rising
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Sample topics and publish only the snapshot to trend-data
+        shell: bash
+        run: |
+          set -euo pipefail
+          snapshot="$RUNNER_TEMP/rising.json"
+          previous=$(git ls-remote --heads origin refs/heads/trend-data)
+          if [[ -n "$previous" ]]; then
+            git fetch --no-tags --depth=1 origin refs/heads/trend-data
+            git show FETCH_HEAD:rising.json > "$snapshot"
+          fi
+          node scripts/collect-trends.mts "$snapshot"
+          if [[ -n "$previous" ]]; then
+            git switch --detach FETCH_HEAD
+          else
+            git switch --orphan trend-data
+          fi
+          cp "$snapshot" rising.json
+          git add -- rising.json
+          git diff --cached --quiet && exit 0
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m 'data: refresh rising topics'
+          git push origin HEAD:refs/heads/trend-data

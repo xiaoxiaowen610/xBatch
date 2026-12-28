@@ -1,3 +1,4 @@
+import { loadTrendSnapshot } from './trendSnapshot';
 import { loadAihot } from './aihot';
 import { isBenefitTitle } from './discoverClassification';
 import { isMaterialSurge, type DiscoverCandidate, type DiscoverRoute, type DiscoverTopicTag, type QuotaBucket } from './discover';
@@ -10,6 +11,7 @@ import type { Draft, Material, Publication } from '../types';
 
 export type SubscriptionSourceId =
   | 'aihot'
+  | 'trend_snapshot'
   | 'hacker_news'
   | 'huggingface_trending'
   | 'github_projects'
@@ -19,6 +21,7 @@ export type SubscriptionSourceId =
 
 export const ALL_SUBSCRIPTION_SOURCE_IDS: SubscriptionSourceId[] = [
   'aihot',
+  'trend_snapshot',
   'hacker_news',
   'huggingface_trending',
   'github_projects',
@@ -84,6 +87,7 @@ export interface SourceRuntimeState {
   paused: boolean;
   lastFetchedAt?: string;
   lastError?: string;
+  note?: string;
   candidates: DiscoverCandidate[];
 }
 
@@ -425,6 +429,7 @@ const SOURCE_PRIORITY: Record<DiscoverCandidate['source'], number> = {
   RSS: 3,
   AIHOT: 2,
   X: 1,
+  Bluesky: 1,
 };
 
 export function aggregateDiscoverEvents(candidates: DiscoverCandidate[]): DiscoverCandidate[] {
@@ -729,13 +734,14 @@ export function rankForYouCandidates(
 export async function fetchSubscriptionSource(
   sourceId: SubscriptionSourceId,
   options: { signedIn: boolean; customRssUrls?: string[]; now?: Date },
-): Promise<{ candidates: DiscoverCandidate[]; fetchedAt: string; warning?: string }> {
+): Promise<{ candidates: DiscoverCandidate[]; fetchedAt: string; warning?: string; note?: string }> {
   if (!navigator.onLine) throw new Error('当前离线，联网后再更新。');
   const now = options.now ?? new Date();
   if (sourceId === 'aihot') {
     const snap = await loadAihot(options.signedIn);
     return { candidates: snap.candidates, fetchedAt: new Date(snap.fetchedAt).toISOString(), warning: snap.warning };
   }
+  if (sourceId === 'trend_snapshot') return loadTrendSnapshot(now);
   if (sourceId === 'hacker_news') {
     const candidates = await loadHackerNewsRising(now);
     return { candidates, fetchedAt: now.toISOString() };

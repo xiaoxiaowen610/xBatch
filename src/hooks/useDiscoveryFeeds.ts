@@ -17,6 +17,7 @@ import {
 
 export const SOURCE_DEFS: { id: SubscriptionSourceId; label: string; description: string }[] = [
   { id: 'aihot', label: 'AIHOT 热点与精选', description: '已自动过滤芯片财报等泛行业通稿，仅保留模型、工具、教程与福利线索' },
+  { id: 'trend_snapshot', label: '两小时上升榜', description: 'X 科技圈（Tech Twitter 样本）、Bluesky 热门和 HN Top Stories，每两小时采集 AI 与科技话题。刷新只读取快照。' },
   { id: 'hacker_news', label: 'Hacker News 飙升', description: '近 48h 高热 AI 讨论与 72h Show HN 独立开发新品（按互动流速排名）' },
   { id: 'huggingface_trending', label: 'Hugging Face 飙升', description: '官方 trendingScore 热门开源模型与可直接试玩的 AI Spaces Demo' },
   { id: 'github_projects', label: 'GitHub 7 天黑马', description: '近 7 天新建 AI 开源项目，按每小时涨星速度排序' },
@@ -207,12 +208,17 @@ export function useDiscoveryFeeds(ready: boolean, signedIn: boolean, onDiscovery
         for (const item of candidates) incoming.add(extractCanonicalEventKey(item));
         setSourceStates(prev => ({
           ...prev,
-          [id]: { ...prev[id], lastFetchedAt: res.fetchedAt, lastError: res.warning, candidates },
+          [id]: { ...prev[id], lastFetchedAt: res.fetchedAt, lastError: res.warning, note: res.note, candidates },
         }));
       } catch (reason) {
         if (session.current !== current) return;
         const lastError = reason instanceof Error ? reason.message : '信源读取失败';
-        setSourceStates(prev => ({ ...prev, [id]: { ...prev[id], lastError } }));
+        setSourceStates(prev => {
+          const state = prev[id];
+          if (id !== 'trend_snapshot') return { ...prev, [id]: { ...state, lastError } };
+          const candidates = state.candidates.filter(item => Date.now() - Date.parse(item.fetchedAt) <= 6 * 3_600_000);
+          return { ...prev, [id]: { ...state, lastError, candidates, note: candidates.length ? '上次快照' : undefined } };
+        });
       }
     }));
     if (session.current !== current) return undefined;

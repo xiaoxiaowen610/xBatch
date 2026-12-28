@@ -111,6 +111,7 @@ export function DiscoverPage({
   const tabStrip = useRef<HTMLDivElement>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [detailCandidate, setDetailCandidate] = useState<DiscoverCandidate | null>(null);
+  const [showTrends, setShowTrends] = useState(false);
   const [rankModalOpen, setRankModalOpen] = useState(false);
   const [channelModalOpen, setChannelModalOpen] = useState(false);
   const [editFilters, setEditFilters] = useState<DiscoverFilters | null>(null);
@@ -232,6 +233,7 @@ export function DiscoverPage({
     // Round-robin interleave with real-time rising velocity sources leading ahead of slower macro headlines
     const priorityOrder: (typeof SOURCE_DEFS)[number]['id'][] = [
       'hacker_news',
+      'trend_snapshot',
       'github_projects',
       'huggingface_trending',
       'product_hunt',
@@ -240,10 +242,12 @@ export function DiscoverPage({
       'official_rss',
     ];
     const buckets: DiscoverCandidate[][] = [];
+    const liveHn = new Set(sourceStates.hacker_news.paused ? [] : sourceStates.hacker_news.candidates.map(item => item.id));
     for (const id of priorityOrder) {
       const st = sourceStates[id];
       if (!st.paused && st.candidates.length) {
-        buckets.push(st.candidates);
+        // Algolia and the scheduled HN feed can refer to the same story.
+        buckets.push(id === 'trend_snapshot' ? st.candidates.filter(item => !liveHn.has(item.id)) : st.candidates);
       }
     }
     const list: DiscoverCandidate[] = [];
@@ -272,21 +276,10 @@ export function DiscoverPage({
     if (!hasLiveSnapshot) return updatingSource ? '正在拉取' : '暂无实时数据';
     const names = SOURCE_DEFS
       .filter((def) => !sourceStates[def.id].paused && sourceStates[def.id].candidates.length > 0)
-      .map((def) => (
-        def.id === 'aihot'
-          ? 'AIHOT'
-          : def.id === 'hacker_news'
-            ? 'HN'
-            : def.id === 'huggingface_trending'
-              ? 'HuggingFace'
-              : def.id === 'github_projects'
-                ? 'GitHub'
-                : def.id === 'product_hunt'
-                  ? 'ProductHunt'
-                  : def.id === 'official_releases'
-                    ? '官方版本'
-                    : 'RSS'
-      ));
+      .map(({ id }) => ({
+        aihot: 'AIHOT', hacker_news: 'HN', trend_snapshot: '两小时榜', huggingface_trending: 'HuggingFace',
+        github_projects: 'GitHub', product_hunt: 'ProductHunt', official_releases: '官方版本', official_rss: 'RSS',
+      })[id]);
     return names.join(' + ') || '实时信源';
   }, [hasLiveSnapshot, sourceStates, updatingSource, useSeedView]);
 
@@ -296,30 +289,21 @@ export function DiscoverPage({
     [settings.blockedAuthors],
   );
 
-  const unblockedCandidates = useMemo(
-    () =>
-      rawCandidates.filter(
-        (item) =>
-          !blockedSet.has(item.author.trim().toLowerCase())
-          && !blockedSet.has(item.source.trim().toLowerCase()),
-      ),
-    [blockedSet, rawCandidates],
+  const trendState = sourceStates.trend_snapshot;
+  const canShowTrends = !useSeedView && !trendState.paused;
+  const isTrendBoard = canShowTrends && showTrends;
+  const visibleBySource = (item: DiscoverCandidate) =>
+    !blockedSet.has(item.author.trim().toLowerCase()) && !blockedSet.has(item.source.toLowerCase());
+  const unblockedCandidates = useMemo(() => rawCandidates.filter(visibleBySource), [blockedSet, rawCandidates]);
+  const rankPool = useMemo(
+    () => isTrendBoard ? trendState.candidates.filter(visibleBySource) : unblockedCandidates,
+    [blockedSet, isTrendBoard, trendState.candidates, unblockedCandidates],
   );
-
-  const hotRanks = useMemo(
-    () =>
-      buildHotRankList(
-        unblockedCandidates.filter((item) => {
-          if (mutedSet.has(item.id)) return false;
-          const saved = materials.find(
-            (m) => !m.deletedAt && (m.discoverId === item.id || m.normalizedUrl === item.normalizedUrl),
-          );
-          return !isBenefitExpired(saved || item);
-        }),
-      ),
-    [materials, mutedSet, unblockedCandidates],
-  );
-
+  const hotRanks = useMemo(() => buildHotRankList(rankPool.filter(item => {
+    if (mutedSet.has(item.id)) return false;
+    const saved = materials.find(m => !m.deletedAt && (m.discoverId === item.id || m.normalizedUrl === item.normalizedUrl));
+    return !isBenefitExpired(saved || item);
+  })), [rankPool, mutedSet, materials]);
 
   const findSavedMaterial = (candidate: DiscoverCandidate) =>
     materials.find(
@@ -410,6 +394,18 @@ export function DiscoverPage({
 
   const renderRankList = (closeOnSelect = false) => (
     <>
+      {canShowTrends && (
+        <div className="rank-switch" role="group" aria-label="切换榜单">
+          <button type="button" aria-pressed={!showTrends} onClick={() => setShowTrends(false)}>综合榜</button>
+          <button type="button" aria-pressed={showTrends} onClick={() => setShowTrends(true)}>两小时上升榜</button>
+        </div>
+      )}
+      {isTrendBoard && (
+        <div className="rank-sample-note muted tiny" aria-live="polite">
+          {trendState.lastFetchedAt && <span>{trendState.note} · {new Date(trendState.lastFetchedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })} 更新</span>}
+          {trendState.lastError && <div className="field-error">{trendState.lastError}</div>}
+        </div>
+      )}
       <div className="discover-rank-list">
         {!hotRanks.length && <p className="muted small">暂无可见榜单条目</p>}
         {hotRanks.map((entry) => (
@@ -417,7 +413,7 @@ export function DiscoverPage({
             key={entry.candidateId}
             type="button"
             onClick={() => {
-              const found = unblockedCandidates.find((item) => item.id === entry.candidateId);
+              const found = rankPool.find((item) => item.id === entry.candidateId);
               if (closeOnSelect) setRankModalOpen(false);
               if (found) openDetail(found);
             }}
@@ -432,13 +428,15 @@ export function DiscoverPage({
         ))}
       </div>
       <div className="discover-rank-foot between">
-        <span>{useSeedView ? '示例热度 · 非 X 曝光' : 'HN · GitHub · HF · PH 综合流速'}</span>
+        <span>{useSeedView ? '示例热度 · 非 X 曝光' : isTrendBoard ? 'X 仅统计科技圈样本' : '多源综合流速'}</span>
         {useSeedView ? (
           <a href="https://aihot.news/hot" target="_blank" rel="noopener noreferrer" className="origin-link">
             AIHOT <ExternalLink size={12} />
           </a>
         ) : (
-          <span className="muted tiny">非 X 曝光</span>
+          isTrendBoard
+            ? <a href="https://trends24.in/" target="_blank" rel="noopener noreferrer" className="origin-link">查看 Trends24 <ExternalLink size={12} /></a>
+            : <span className="muted tiny">非 X 曝光</span>
         )}
       </div>
     </>
@@ -913,7 +911,7 @@ export function DiscoverPage({
               <h2 className="row">
                 <Flame size={20} className="flame-icon" />{useSeedView ? 'AI 热点榜' : '全网飙升 Top 10'}
               </h2>
-              <span className="muted tiny">{useSeedView ? '示例榜单' : '跨源实时流速'}</span>
+              <span className="muted tiny">{useSeedView ? '示例榜单' : isTrendBoard ? '每两小时采集' : '跨源实时流速'}</span>
             </div>
             {renderRankList(false)}
           </div>
@@ -1104,7 +1102,7 @@ export function DiscoverPage({
           <div className="capture-form">
             <div className="between wrap-row">
               <p className="muted small">
-                独立管理 AIHOT、Hacker News 飙升、Hugging Face 飙升、GitHub 7 天黑马、工具官方版本与 RSS。单源失败互不影响，同事件自动折叠。
+                可单独刷新或暂停各信源。两小时上升榜独立采集，重复的 HN 文章在信息流中只展示一次。
               </p>
               <button
                 type="button"
@@ -1132,6 +1130,7 @@ export function DiscoverPage({
                           </span>
                         </div>
                         <small className="muted">{def.description}</small>
+                        {st.note && <div className="muted tiny">{st.note}</div>}
                         {st.lastFetchedAt && (
                           <div className="muted tiny">
                             最近抓取：{new Date(st.lastFetchedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
@@ -1358,7 +1357,7 @@ export function DiscoverPage({
           <div className="capture-form">
             <div className="form-grid discover-filter-grid">
               {([
-                ['source', '信息来源', ['HN', 'GitHub', 'HuggingFace', 'ProductHunt', 'AIHOT', 'RSS', 'X', '官方']],
+                ['source', '信息来源', ['HN', 'GitHub', 'HuggingFace', 'ProductHunt', 'AIHOT', 'RSS', 'X', 'Bluesky', '官方']],
                 ['format', '内容形式', FORMATS],
                 ['period', '发布时间', DISCOVER_PERIODS],
                 ['status', '阅读状态', useSeedView ? ['已收藏', '已忽略'] : ['未读', '已读', '已收藏', '已忽略']],
