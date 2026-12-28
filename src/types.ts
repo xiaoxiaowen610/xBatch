@@ -88,6 +88,26 @@ export interface XResearchNote {
   updatedAt: string;
 }
 
+export interface XPostSample {
+  sampledAt: string;
+  // A missing counter means the provider did not report it, which differs from zero.
+  views?: number;
+  likes?: number;
+  replies?: number;
+  reposts?: number;
+  bookmarks?: number;
+  quotes?: number;
+}
+
+export interface XPost {
+  id: string;
+  authorName: string;
+  handle: string;
+  publishedAt?: string;
+  media: { type: 'photo' | 'video' | 'gif'; url: string }[];
+  samples: XPostSample[];
+}
+
 export interface Material {
   id: string;
   discoverId?: string;
@@ -102,7 +122,7 @@ export interface Material {
   assetIds: string[];
   benefit?: BenefitDetails;
   xResearch?: XResearchNote;
-  article?: { markdown: string; fetchedAt: string; url: string; title: string };
+  article?: { markdown: string; fetchedAt: string; url: string; title: string; xPost?: XPost };
   relatedSources?: { source: string; author: string; title: string; url: string }[];
   createdAt: string;
   updatedAt: string;

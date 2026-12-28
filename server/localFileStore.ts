@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'n
 import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { basename, extname, join, resolve, sep } from 'node:path';
+import { X_METRICS, xMetricKeys } from '../src/lib/fxTwitter.ts';
 import type {
   Asset,
   Draft,
@@ -126,7 +127,20 @@ function articleFileName(id: string) {
 
 function articleMarkdown(article: NonNullable<Material['article']>) {
   const title = article.title.replace(/\s+/g, ' ').replace(/</g, '&lt;').replace(/[\\\[\]]/g, '\\$&');
-  return [`# ${title}`, '', `原文：${article.url}`, '', `保存时间：${article.fetchedAt}`, '', article.markdown, ''].join('\n');
+  const lines = [`# ${title}`, '', `原文：${article.url}`, '', `保存时间：${article.fetchedAt}`, ''];
+  const post = article.xPost;
+  if (post) {
+    lines.push(`作者：@${post.handle}`, '');
+    if (post.publishedAt) lines.push(`发布时间：${post.publishedAt}`, '');
+    const latest = post.samples.at(-1);
+    if (latest) lines.push(`采样时间：${latest.sampledAt}`, '',
+      xMetricKeys.map(key => `${X_METRICS[key]} ${latest[key] ?? '—'}`).join(' · '), '');
+    for (const media of post.media) lines.push(`- <${media.url}>`);
+    if (post.media.length) lines.push('');
+    // External post text may contain Markdown embeds or inline HTML. Keep it literal.
+    lines.push(article.markdown.split('\n').map(line => '    ' + line).join('\n'));
+  } else lines.push(article.markdown);
+  return [...lines, ''].join('\n');
 }
 
 async function syncReadableMarkdownMirrors(

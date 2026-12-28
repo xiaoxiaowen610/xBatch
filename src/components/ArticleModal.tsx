@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ExternalLink, RefreshCw, Save } from 'lucide-react';
 import { extractArticle } from '../lib/article';
-import type { Material } from '../types';
+import { formatDateTime } from '../lib/format';
+import { X_METRICS, xMetricKeys, xPostId } from '../lib/fxTwitter';
+import type { Material, XPost } from '../types';
 import type { MergeableSourceItem } from './MergeResearchModal';
 import { Modal } from './Modal';
 
@@ -12,6 +14,40 @@ interface Props {
   onSave: (article: Article) => Promise<Material>;
   onWrite: (material?: Material) => void;
   onClose: () => void;
+}
+
+function PostDetails({ post, sample }: { post: XPost; sample: boolean }) {
+  const last = post.samples.at(-1)!;
+  const prev = post.samples.at(-2);
+  return <section className="x-post-details" aria-label="推文互动数据">
+    <div className="row wrap-row">
+      {sample && <span className="tag tag-blue">话题样本原帖</span>}
+      <strong>{post.authorName} @{post.handle}</strong>
+      {post.publishedAt && <span className="muted tiny">{new Date(post.publishedAt).toLocaleString('zh-CN')} 发布</span>}
+    </div>
+    <dl>
+      {xMetricKeys.map(key => {
+        const count = last[key];
+        const before = prev?.[key];
+        const change = count != null && before != null ? count - before : undefined;
+        return <div key={key}>
+          <dt>{X_METRICS[key]}</dt>
+          <dd>{count?.toLocaleString('zh-CN') ?? '—'}
+            {!!change && <small>{change > 0 ? '+' : ''}{change.toLocaleString('zh-CN')}</small>}
+          </dd>
+        </div>;
+      })}
+    </dl>
+    <div className="between wrap-row">
+      <span className="muted tiny">FxTwitter · {formatDateTime(last.sampledAt)} · {post.samples.length} 次采样
+        {prev && ` · 增减量对比 ${formatDateTime(prev.sampledAt)}`} · — 表示暂无数据</span>
+      {post.media.length > 0 && <div className="row wrap-row">
+        {post.media.map(({ type, url }, i) => <a key={url} href={url} className="origin-link tiny" target="_blank" rel="noopener noreferrer">
+          {type === 'photo' ? '图片' : type === 'gif' ? '动图' : '视频'} {i + 1} <ExternalLink size={12} />
+        </a>)}
+      </div>}
+    </div>
+  </section>;
 }
 
 export function ArticleModal({ source, onSave, onWrite, onClose }: Props) {
@@ -44,15 +80,20 @@ export function ArticleModal({ source, onSave, onWrite, onClose }: Props) {
     } finally { setBusy(null); }
   }
 
-  async function read(first: boolean) {
+  async function read(first: boolean, metricsOnly = false) {
     setBusy('fetch');
     setError('');
     try {
-      const next = await extractArticle(source.url);
+      const result = await extractArticle(source.url, { article, relatedSources: source.relatedSources });
       if (!active.current) return;
+      let next = result;
+      if (metricsOnly) {
+        if (!article.xPost || result.xPost?.id !== article.xPost.id) throw new Error('原帖不一致，互动数据未更新。');
+        next = { ...article, xPost: { ...article.xPost, samples: result.xPost.samples } };
+      }
       setArticle(next);
       setChanged(true);
-      if (first) await store(next);
+      if (first || metricsOnly) await store(next);
     } catch (e) {
       setError(e instanceof Error ? e.message : '提取失败，可以手动粘贴摘录。');
     } finally { if (active.current) setBusy(null); }
@@ -68,14 +109,17 @@ export function ArticleModal({ source, onSave, onWrite, onClose }: Props) {
   }, []);
 
   const persisted = saved?.article || source.article;
-  return <Modal title="网页正文" onClose={() => { if (busy !== 'save') onClose(); }} wide>
+  const post = article.xPost;
+  const isX = post || xPostId(source.url) || source.relatedSources?.some(s => s.source === 'X' && xPostId(s.url));
+  return <Modal title={isX ? 'X 推文正文' : '网页正文'} onClose={() => { if (busy !== 'save') onClose(); }} wide>
     <div className="capture-form">
       <div className="between wrap-row">
         <strong style={{ overflowWrap: 'anywhere' }}>{article.title}</strong>
-        <a href={source.url} className="origin-link" target="_blank" rel="noopener noreferrer">打开原文 <ExternalLink size={14} /></a>
+        <a href={post ? article.url : source.url} className="origin-link" target="_blank" rel="noopener noreferrer">打开原文 <ExternalLink size={14} /></a>
       </div>
-      <p className="quiet-note" role="status">{busy === 'fetch' ? '正在提取公开网页…' : busy === 'save' ? '正在写入本机…'
-        : changed ? '内容已更改，保存后更新本机正文。' : persisted ? '已保存在灵感与 data/articles/，原笔记保留。'
+      {post && <PostDetails post={post} sample={!xPostId(source.url)} />}
+      <p className="quiet-note" role="status">{busy === 'fetch' ? (isX ? '正在通过 FxTwitter 读取公开推文…' : '正在提取公开网页…') : busy === 'save' ? '正在写入本机…'
+        : changed ? '内容已更改，保存后更新本机正文。' : persisted ? '已存入灵感，原笔记保留。'
         : '可手动粘贴原文摘录。正文只保存在本机。'}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
       <label className="field">正文 Markdown · {article.markdown.length.toLocaleString()} 字符
@@ -84,6 +128,9 @@ export function ArticleModal({ source, onSave, onWrite, onClose }: Props) {
           onChange={e => { setArticle({ ...article, markdown: e.target.value }); setChanged(true); setError(''); }} />
       </label>
       <div className="modal-actions between wrap-row">
+        {post && <button className="button" disabled={!!busy || changed} onClick={() => void read(false, true)}>
+          <RefreshCw size={15} />刷新互动
+        </button>}
         <button className="button button-ghost" disabled={!!busy || changed} onClick={() => void read(!persisted)}>
           <RefreshCw size={15} />重新提取
         </button>

@@ -184,6 +184,26 @@ describe('项目内 data/ 本地文件存储引擎（无 IndexedDB）', () => {
     expect(readFileSync(join(dir, 'manual.md'), 'utf8')).toBe('私人笔记');
   });
 
+  it('X 推文 Markdown 展示最新采样并按纯文本保存原帖，JSON 保留全部样本', async () => {
+    const now = new Date().toISOString();
+    const url = 'https://x.com/author/status/123';
+    const samples = [{ sampledAt: '2026-01-01T00:00:00.000Z', likes: 1 }, { sampledAt: now, likes: 7, views: 0 }];
+    await saveMaterialLocal({
+      id: 'tweet', title: '素材', body: '我的笔记', url, normalizedUrl: url,
+      source: 'X', author: '@author', category: 'link', topicTag: '', assetIds: [],
+      createdAt: now, updatedAt: now, article: { url, fetchedAt: now, markdown: '<img src="test">', title: '原帖',
+        xPost: { id: '123', handle: 'author', authorName: 'Author', samples,
+          media: [{ type: 'video', url: 'https://video.twimg.com/test.mp4' }] } },
+    });
+    const text = readFileSync(join(tempDir, 'articles', 'tweet.md'), 'utf8');
+    expect(text).toContain('作者：@author');
+    expect(text).toContain('浏览 0 · 点赞 7 · 评论 —');
+    expect(text).toContain('https://video.twimg.com/test.mp4');
+    expect(text).toContain('\n    <img');
+    expect(text).not.toContain('我的笔记');
+    expect((await createLocalFileStore(tempDir).readState()).materials[0].article?.xPost?.samples).toEqual(samples);
+  });
+
   it('乐观 revision 版本校验在旧 revision 提交时返回 conflict，并拒绝路径穿越文件名', async () => {
     const store = createLocalFileStore(tempDir);
     const initial = await store.readState();

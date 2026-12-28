@@ -180,7 +180,9 @@ export async function searchTopicArticles(options: {
   // 1. Local saved materials (highest priority — preserves user notes & extracted articles)
   for (const mat of options.localMaterials) {
     if (mat.deletedAt) continue;
-    const hay = [mat.title, mat.body, mat.topicTag, mat.author, mat.article?.markdown?.slice(0, 600) || ''].join(' ');
+    const post = mat.article?.xPost;
+    const hay = [mat.title, mat.body, mat.topicTag, mat.author, post?.authorName, post && '@' + post.handle,
+      post ? mat.article?.markdown : mat.article?.markdown?.slice(0, 600)].join(' ');
     if (!matchesLocalQuery(hay, query, options.englishQuery)) continue;
     pushHit(localHits, {
       key: `mat:${mat.id}`,
@@ -398,13 +400,14 @@ export function buildTopicComparisonPrompt(params: {
   const budget = Math.min(10_000, Math.floor(34_000 / Math.max(items.length, 1)));
   const sources = items.map((item, idx) => {
     const articleText = includeArticle ? item.article?.markdown : '';
+    const post = includeArticle && item.article?.xPost;
     const merged = [item.body, articleText].filter(Boolean).join('\n\n');
     const excerpt = merged.length > budget ? `${merged.slice(0, budget)}\n[已截取片段]` : merged;
     return {
       编号: idx + 1,
       标题: item.title,
-      来源与作者: item.author || item.source,
-      链接: item.url,
+      来源与作者: post ? 'X @' + post.handle : item.author || item.source,
+      链接: post ? item.article?.url : item.url,
       其他出处: item.relatedSources,
       正文与笔记: excerpt,
       已有读者追问: item.xResearch?.unansweredQuestions,

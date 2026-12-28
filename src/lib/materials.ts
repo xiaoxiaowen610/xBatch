@@ -1,4 +1,5 @@
 import { postIdFromUrl, validatePostUrl } from './drafts';
+import { X_HOST, xPostId } from './fxTwitter';
 import type { BenefitDetails, Material, MaterialCategory, TopicSection } from '../types';
 
 const TRACKING_PARAM = /^(utm_[a-z0-9_]*|s|t|ref|ref_src|ref_url|spm|from|fbclid|gclid|igshid|si|feature|mkt_tok|mc_cid|mc_eid)$/i;
@@ -26,7 +27,7 @@ export function normalizeMaterialUrl(raw: string): string {
     const url = new URL(trimmed);
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
     url.hostname = url.hostname.toLowerCase();
-    if (/^(?:www\.|mobile\.)?(?:twitter|x)\.com$/.test(url.hostname)) {
+    if (X_HOST.test(url.hostname)) {
       url.hostname = 'x.com';
       const statusMatch = url.pathname.match(/\/status\/(\d+)/);
       if (statusMatch) {
@@ -109,7 +110,9 @@ export function benefitStatusLabel(material: Pick<Material, 'category' | 'benefi
 export function findDuplicateMaterial(materials: Material[], rawUrl: string, excludeId?: string): Material | undefined {
   const normalized = normalizeMaterialUrl(rawUrl);
   if (!normalized) return undefined;
-  return materials.find((item) => !item.deletedAt && item.id !== excludeId && item.normalizedUrl === normalized);
+  const postId = xPostId(rawUrl);
+  return materials.find(item => !item.deletedAt && item.id !== excludeId
+    && (item.normalizedUrl === normalized || (postId && xPostId(item.url) === postId)));
 }
 
 export function parseXResearchUrls(multiline: string): { urls: string[]; invalid: string[] } {

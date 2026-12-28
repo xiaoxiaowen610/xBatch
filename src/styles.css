@@ -426,6 +426,14 @@ code { padding: 2px 4px; border-radius: 4px; background: #f0f2f6; font-family: u
 .material-card-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 6px; }
 
 .capture-form, .x-research-form, .merge-research, .topic-detail { display: grid; gap: 15px; }
+.x-post-details { display: grid; gap: 12px; padding: 14px; border-radius: 12px; background: #f5f8fc; overflow-wrap: anywhere; }
+.x-post-details dl { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.x-post-details dt { font-size: 12px; color: var(--muted); }
+.x-post-details dd { margin: 3px 0 0; font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.x-post-details dd small { display: block; font-size: 12px; color: var(--blue); }
+@media (max-width: 700px) {
+  .x-post-details dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .capture-form .field + .field, .x-research-form .field + .field { margin-top: 0; }
 .capture-form .form-grid, .x-research-form .form-grid, .merge-research .form-grid, .topic-detail .form-grid { margin-top: 0; }
 .capture-attach-bar { flex-wrap: wrap; gap: 10px; }

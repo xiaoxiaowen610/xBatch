@@ -145,7 +145,9 @@ export function IdeasPage({
         if (benefitFilter === 'expired' && status !== 'expired') return false;
       }
       if (q) {
-        const haystack = [item.title, item.body, item.topicTag, item.author, item.source, item.url]
+        const post = item.article?.xPost;
+        const haystack = [item.title, item.body, item.topicTag, item.author, item.source, item.url,
+          post?.authorName, post && '@' + post.handle, post && item.article?.markdown]
           .join(' ')
           .toLowerCase();
         if (!haystack.includes(q)) return false;
@@ -401,6 +403,8 @@ export function IdeasPage({
               const benefitStatus = getBenefitStatus(material.benefit);
               const thumbs = assets.filter((asset) => material.assetIds.includes(asset.id));
               const xCount = material.xResearch?.postUrls.length || 0;
+              const post = material.article?.xPost;
+              const last = post?.samples.at(-1);
 
               return (
                 <article key={material.id} className={`panel material-card ${selected ? 'is-selected' : ''}`}>
@@ -441,8 +445,17 @@ export function IdeasPage({
 
                   <button type="button" className="material-open" onClick={() => onEditMaterial(material)}>
                     <strong>{material.title}</strong>
-                    <span>{material.body || material.url || '点击补充个人判断、实测结果或出处'}</span>
+                    <span>{material.body || (post && material.article?.markdown) || material.url || '点击补充个人判断、实测结果或出处'}</span>
                   </button>
+
+                  {post && (
+                    <div className="row wrap-row muted tiny">
+                      {material.author !== '@' + post.handle && <span>原帖 @{post.handle}</span>}
+                      <span>浏览 {last?.views?.toLocaleString('zh-CN') ?? '—'}</span>
+                      <span>点赞 {last?.likes?.toLocaleString('zh-CN') ?? '—'}</span>
+                      <span>{post.samples.length} 次采样</span>
+                    </div>
+                  )}
 
                   {(linkedTopics.length > 0 || material.topicTag || xCount > 0) && (
                     <div className="material-tags-row">

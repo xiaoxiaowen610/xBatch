@@ -64,7 +64,7 @@ function candidateToMergeItem(candidate: DiscoverCandidate, saved?: Material): M
     benefit: saved?.benefit || candidate.benefit,
     xResearch: saved?.xResearch,
     article: saved?.article,
-    relatedSources: candidate.relatedSources || saved?.relatedSources,
+    relatedSources: saved?.article?.xPost ? saved.relatedSources : candidate.relatedSources || saved?.relatedSources,
   };
 }
 
@@ -633,6 +633,7 @@ export default function App() {
     {captureState && (
       <QuickCaptureModal
         mode={captureState.mode}
+        materials={workspace.materials}
         initialMaterial={captureState.material}
         defaultTopicTitle={captureState.topicTitle}
         assets={workspace.assets}

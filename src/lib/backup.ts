@@ -11,6 +11,7 @@ import {
 } from './db';
 import { draftTitle, newDraft, postIdFromUrl, validatePostUrl } from './drafts';
 import { normalizeMaterialUrl } from './materials';
+import { validXPost } from './fxTwitter';
 import { localEntry, validValue, type Entries, type EntryValue } from './routine';
 import { loadPersonalSkillConfig, parsePersonalSkillConfig, savePersonalSkillConfig, type PersonalSkillConfig } from './personalSkill';
 import { listDraftVersions, MAX_VERSIONS_PER_DRAFT, restoreDraftVersions, type DraftVersionSnapshot } from './versions';
@@ -226,6 +227,9 @@ function checkBackupContent(backup: WorkspaceBackup) {
       || article.markdown.length > 100_000 || !validLink(article.url)
       || typeof article.fetchedAt !== 'string' || !Number.isFinite(Date.parse(article.fetchedAt)))) {
       throw new Error('备份中的网页正文格式无效。');
+    }
+    if (article?.xPost !== undefined && !validXPost(article.xPost, article.url)) {
+      throw new Error('备份中的 X 原帖或互动数据格式无效。');
     }
     if (relatedSources !== undefined && (!Array.isArray(relatedSources)
       || relatedSources.some(s => !s || typeof s.source !== 'string' || typeof s.title !== 'string'

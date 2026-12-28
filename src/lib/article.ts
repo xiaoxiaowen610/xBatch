@@ -1,4 +1,5 @@
 import type { Material } from '../types';
+import { fetchXPost, resolveXPostId } from './fxTwitter';
 
 type Article = NonNullable<Material['article']>;
 
@@ -80,7 +81,9 @@ export function parseArticle(html: string, url: string): Article {
   return { title, markdown, url: base.href, fetchedAt: new Date().toISOString() };
 }
 
-export async function extractArticle(url: string): Promise<Article> {
+export async function extractArticle(url: string, source?: Pick<Material, 'relatedSources' | 'article'>): Promise<Article> {
+  const id = resolveXPostId(url, source);
+  if (id) return fetchXPost(id, source?.article?.xPost);
   const response = await fetch('/__xbatch_article?url=' + encodeURIComponent(articleUrl(url).href), {
     headers: { 'X-XBatch-Local': '1' },
   });

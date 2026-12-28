@@ -229,7 +229,7 @@ export function TopicResearchModal({
         if (!hit) break;
         setExtractStatus((curr) => ({ ...curr, [hit.key]: { state: 'loading' } }));
         try {
-          const extracted = await extractArticle(hit.url);
+          const extracted = await extractArticle(hit.url, hit);
           const savedMat = await onSaveMaterialArticle(hitToMergeItem(hit), extracted);
           setHits((prev) =>
             prev.map((row) =>
@@ -264,8 +264,9 @@ export function TopicResearchModal({
     if (!trimmed) return;
     const article = {
       title: hit.title,
-      markdown: trimmed,
       url: hit.url || `https://local.note/${hit.key}`,
+      ...hit.article,
+      markdown: trimmed,
       fetchedAt: new Date().toISOString(),
     };
     try {
@@ -458,13 +459,13 @@ export function TopicResearchModal({
                           <span className={`tag ${hit.originLabel === '本机灵感' ? 'tag-green' : hit.originLabel === 'HN 搜文' ? 'tag-warn' : 'tag-blue'}`}>
                             {hit.originLabel}
                           </span>
-                          <span className="muted tiny">{hit.author}</span>
+                          <span className="muted tiny">{hit.article?.xPost ? '@' + hit.article.xPost.handle : hit.author}</span>
                           {hit.statsLabel && <span className="muted tiny">· {hit.statsLabel}</span>}
                           {hit.publishedLabel && <span className="muted tiny">· {hit.publishedLabel}</span>}
                         </div>
                         <div className="row">
                           {hit.url && (
-                            <a href={hit.url} target="_blank" rel="noopener noreferrer" className="origin-link tiny">
+                            <a href={hit.article?.xPost ? hit.article.url : hit.url} target="_blank" rel="noopener noreferrer" className="origin-link tiny">
                               原文 <ExternalLink size={12} />
                             </a>
                           )}

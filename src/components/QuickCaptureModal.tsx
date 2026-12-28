@@ -3,6 +3,7 @@ import { AlertTriangle, Check, ExternalLink, Gift, ImagePlus, Link2, X } from 'l
 import { AssetImage } from './AssetImage';
 import { Modal } from './Modal';
 import { formatDateTime } from '../lib/format';
+import { fetchXPost, xPostId } from '../lib/fxTwitter';
 import {
   extractUrlsFromText,
   inferSourceFromUrl,
@@ -20,6 +21,7 @@ export interface QuickCaptureSaveInput {
 
 interface QuickCaptureModalProps {
   mode?: 'capture' | 'import';
+  materials?: Material[];
   initialMaterial?: Material | null;
   defaultTopicTitle?: string;
   assets: Asset[];
@@ -36,6 +38,7 @@ interface QuickCaptureModalProps {
 
 export function QuickCaptureModal({
   mode = 'capture',
+  materials = [],
   initialMaterial = null,
   defaultTopicTitle = '',
   assets,
@@ -67,7 +70,16 @@ export function QuickCaptureModal({
   const [error, setError] = useState('');
   const [duplicateHit, setDuplicateHit] = useState<Material | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [extractX, setExtractX] = useState(true);
+  const [progress, setProgress] = useState('');
+  const extractionRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const extracted = extractUrlsFromText(text.trim());
+  const urlList = explicitUrl.trim()
+    ? [explicitUrl.trim(), ...extracted.urls.filter(u => u !== explicitUrl.trim())]
+    : extracted.urls;
+  const postIds = editing ? [] : [...new Set(urlList.map(xPostId).filter(id => id !== undefined))];
 
   const allPreviewAssets = [
     ...assets.filter((item) => keptAssetIds.includes(item.id)),
@@ -183,17 +195,35 @@ export function QuickCaptureModal({
         return;
       }
 
-      const extracted = extractUrlsFromText(rawText);
-      const urlList = trimmedUrl
-        ? [trimmedUrl, ...extracted.urls.filter((u) => u !== trimmedUrl)]
-        : extracted.urls;
       const noteLines = extracted.noteLines;
       const targets = urlList.length ? urlList : [''];
       let savedCount = 0;
       const duplicates: Material[] = [];
+      const articles = new Map<string, Material['article']>();
+      let extractedCount = 0;
+      let failedCount = 0;
+
+      // Limit concurrent third-party requests. Keep local writes ordered, including duplicates.
+      if (extractX && postIds.length) {
+        const savedIds = new Set(materials.filter(m => !m.deletedAt).map(m => xPostId(m.url)));
+        const pending = postIds.filter(id => !savedIds.has(id));
+        const controller = new AbortController();
+        extractionRef.current = controller;
+        for (let i = 0; i < pending.length; i += 2) {
+          if (controller.signal.aborted) break;
+          setProgress(`正在提取推文 ${i + 1}/${pending.length}`);
+          await Promise.all(pending.slice(i, i + 2).map(async id => {
+            articles.set(id, await fetchXPost(id, undefined, controller.signal).catch(() => undefined));
+          }));
+        }
+        extractionRef.current = null;
+        setProgress('');
+      }
 
       for (let index = 0; index < targets.length; index += 1) {
         const url = targets[index];
+        const id = xPostId(url);
+        const article = id ? articles.get(id) : undefined;
         const firstLine = noteLines[0] || '';
         const restBody = noteLines.slice(1).join('\n');
         const title = targets.length > 1
@@ -212,11 +242,12 @@ export function QuickCaptureModal({
 
         const result = await onSave(
           {
-            title,
+            title: !firstLine && article ? article.title : title,
             body,
             url,
             source: inferSourceFromUrl(url),
-            author: '',
+            author: article?.xPost ? '@' + article.xPost.handle : '',
+            article,
             category: finalCategory,
             topicTag: topicTitle.trim(),
             assetIds: index === 0 ? totalAssetIds : [],
@@ -226,7 +257,11 @@ export function QuickCaptureModal({
           { topicTitle: topicTitle.trim(), section },
         );
         if (result.duplicated) duplicates.push(result.material);
-        else savedCount += 1;
+        else {
+          savedCount += 1;
+          if (article) extractedCount += 1;
+          else if (id && extractX) failedCount += 1;
+        }
       }
 
       if (savedCount === 0 && duplicates.length > 0) {
@@ -237,7 +272,9 @@ export function QuickCaptureModal({
       }
 
       const suffix = duplicates.length ? `，已跳过 ${duplicates.length} 条重复链接并保留原笔记` : '';
-      onToast(`已存入 ${savedCount} 条灵感${topicTitle.trim() ? `并归入「${topicTitle.trim()}」` : '（收件箱）'}${suffix}`);
+      const summary = (extractedCount ? `，已提取 ${extractedCount} 条推文` : '')
+        + (failedCount ? `，${failedCount} 条未能提取，已保留链接，可在灵感中重试` : '');
+      onToast(`已存入 ${savedCount} 条灵感${topicTitle.trim() ? `并归入「${topicTitle.trim()}」` : '（收件箱）'}${summary}${suffix}`);
       onClose();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '保存失败，请检查本机存储后重试。');
@@ -246,7 +283,7 @@ export function QuickCaptureModal({
   };
 
   return (
-    <Modal title={editing ? '编辑与核验素材' : mode === 'import' ? '导入选题链接' : '快速记录灵感'} onClose={onClose} wide>
+    <Modal title={editing ? '编辑与核验素材' : mode === 'import' ? '导入选题链接' : '快速记录灵感'} onClose={() => { if (!submitting) onClose(); }} wide>
       <div className="capture-form">
         <label className="field">
           <span>{mode === 'import' ? '粘贴一个或多个链接，可附一句个人判断' : '想法、一句话或一个/多个链接（支持直接粘贴截图）'}</span>
@@ -254,6 +291,7 @@ export function QuickCaptureModal({
             rows={4}
             autoFocus
             aria-label="想法和链接"
+            disabled={submitting}
             placeholder={mode === 'import' ? 'https://github.com/... 或每行一条链接，也可在首行写下关注点' : '写下一句话、读者问题，或每行粘贴一个链接…'}
             value={text}
             onChange={(event) => { setText(event.target.value); setError(''); }}
@@ -269,11 +307,19 @@ export function QuickCaptureModal({
               <input
                 type="url"
                 aria-label="原始链接"
+                disabled={submitting}
                 placeholder="https://..."
                 value={explicitUrl}
                 onChange={(event) => { setExplicitUrl(event.target.value); setError(''); }}
               />
             </div>
+          </label>
+        )}
+
+        {postIds.length > 0 && (
+          <label className="inline-check">
+            <input type="checkbox" checked={extractX} disabled={submitting} onChange={e => setExtractX(e.target.checked)} />
+            <span>保存时用 FxTwitter 提取 X 正文和互动数据（仅发送新帖 ID，不发送笔记）</span>
           </label>
         )}
 
@@ -463,12 +509,16 @@ export function QuickCaptureModal({
         )}
 
         <div className="modal-actions">
-          <button type="button" className="button button-ghost" disabled={submitting} onClick={onClose}>
-            取消
-          </button>
+          {progress
+            ? <button type="button" className="button button-ghost" onClick={() => extractionRef.current?.abort()}>
+                跳过剩余提取，保留链接
+              </button>
+            : <button type="button" className="button button-ghost" disabled={submitting} onClick={onClose}>
+                取消
+              </button>}
           <button type="button" className="button button-primary" disabled={submitting} onClick={() => void handleSubmit()}>
             <Check size={16} />
-            {submitting ? '正在保存' : editing ? '保存修改' : '存入灵感'}
+            {submitting ? progress || '正在保存' : editing ? '保存修改' : '存入灵感'}
           </button>
         </div>
       </div>

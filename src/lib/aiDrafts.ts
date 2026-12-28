@@ -30,10 +30,12 @@ export function buildAiPrompt(
   const budget = Math.min(12_000, Math.floor(36_000 / Math.max(items.length, 1)));
   const sources = items.map((item, index) => {
     const article = includeArticle ? item.article?.markdown : '';
+    const post = includeArticle && item.article?.xPost;
     const content = [item.body, article].filter(Boolean).join('\n\n');
     const text = content.length > budget ? content.slice(0, budget) + '\n[已截取片段]' : content;
     return {
-      编号: index + 1, 标题: item.title, 作者: item.author || item.source, 来源: item.url,
+      编号: index + 1, 标题: item.title, 作者: post ? '@' + post.handle : item.author || item.source,
+      来源: post ? item.article?.url : item.url,
       其他出处: item.relatedSources, 内容: text,
       研究笔记: item.xResearch?.personalNote, 读者追问: item.xResearch?.unansweredQuestions,
       讨论链接: item.xResearch?.postUrls, 福利条款: item.benefit,
