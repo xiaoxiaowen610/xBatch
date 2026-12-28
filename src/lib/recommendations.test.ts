@@ -47,6 +47,15 @@ it('新用户优先看到可复现的 MCP 教程，分值可核对，公共榜�
   expect(pool[0].recommendation).toBeUndefined();
 });
 
+it('新闻中提到 agents 不会直接命中 Agent 方向，智能体与工具调用仍能匹配', () => {
+  const { top } = rank([candidate('news', 'International news', {
+    source: 'Bluesky', topicTag: '效率工具', excerpt: 'Foreign agents were sent overseas.',
+  }), candidate('agent', 'Browser agents'), candidate('cn', '智能体入门')]);
+  expect(top.at(-1)?.id).toBe('news');
+  expect(top.at(-1)?.recommendation?.content).toBeLessThan(10);
+  expect(top.slice(0, 2).every(c => c.recommendation?.focus === 'Agent 与自动化')).toBe(true);
+});
+
 it('个人榜按 X 样本 ID 合并话题，同一事件不能通过别名重新出现', () => {
   const pool = ['Claude Code', 'Codex', 'GitHub'].map((title, i) => candidate(String(i), title, {
     source: 'X', url: 'https://x.com/search?q=' + i, relatedSources: [{

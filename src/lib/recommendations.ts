@@ -95,7 +95,7 @@ function history(ctx: PersonalizationContext, now: number) {
     return true;
   }).slice(0, 240).map(s => {
     const text = clean(s.text);
-    return { ...s, raw: s.text.toLowerCase(), text, groups: matchInterests(text) };
+    return { ...s, raw: s.text.toLowerCase(), text, groups: matchInterests(text, s.text) };
   });
 }
 
@@ -144,8 +144,9 @@ export function rankByInterest(pool: DiscoverCandidate[], ctx: PersonalizationCo
     const article = source?.markdown.slice(0, 600) || '';
     // HN/X summaries contain rank and sampling boilerplate, not the article.
     const description = item.source === 'X' || item.source === 'HN' ? '' : (item.excerpt || item.summary).slice(0, 450);
-    const text = clean([titles, description, article].join(' '));
-    const hits = matchInterests(text);
+    const raw = [titles, description, article].join(' ');
+    const text = clean(raw);
+    const hits = matchInterests(text, raw);
     if (banned.some(term => hasTerm(text, term)) || hits.some(g => profile.weights[g.id] === 0)) return [];
     const keyword = custom.find(k => hasTerm(text, k.word))?.term;
     return [{ item, list, titles, hits, keyword, index: documents.push(text) - 1 }];

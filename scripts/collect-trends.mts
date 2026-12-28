@@ -130,7 +130,9 @@ export async function collectTrends(previous?: TrendSnapshot, request = fetch, n
   if (results.every(r => r.status === 'rejected')) throw new Error('All trend sources failed. Keeping the last snapshot.');
   results.forEach((result, index) => {
     const source = keys[index];
-    const last = previous?.version === 1 ? previous.feeds?.[source] : undefined;
+    const prior = previous?.version === 1 ? previous.feeds?.[source] : undefined;
+    // Cached snapshots can predate the current topic filters.
+    const last = prior && { ...prior, items: prior.items.filter(row => relevant(row.title + ' ' + (row.description || ''))) };
     if (result.status === 'fulfilled') {
       feeds[source] = compare(result.value, last);
     } else if (last && now.getTime() - Date.parse(last.sampledAt) <= 6 * HOUR) {

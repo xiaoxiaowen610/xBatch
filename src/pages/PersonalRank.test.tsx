@@ -72,10 +72,11 @@ it('修改偏好并重开仍生效，综合榜和两小时榜保留原排名，�
     .toMatchObject({ weights: { coding: 0 }, keywords: ['NVIDIA'], blocked: ['FastAPI', '广告'] }));
   first.unmount();
   render(<App />);
-  await screen.findByText('本次新增 0 条');
+  // The new-count badge also reads 0 before the initial network response.
+  await within(await screen.findByRole('tabpanel')).findByText('NVIDIA');
   const board = await mobileBoard();
-  expect(board.queryByRole('button', { name: /Codex|FastAPI/ })).toBeNull();
   expect(board.getByRole('button', { name: /NVIDIA/ })).toHaveTextContent(/^1NVIDIA/);
+  expect(board.queryByRole('button', { name: /Codex|FastAPI/ })).toBeNull();
   fireEvent.click(board.getByRole('button', { name: '综合榜' }));
   expect(board.getByRole('button', { name: /Codex/ })).toBeInTheDocument();
   fireEvent.click(board.getByRole('button', { name: '两小时上升榜' }));

@@ -443,7 +443,8 @@ export function DiscoverPage({
       )}
       <div className="discover-rank-list">
         {isPersonal && !forYouResult.top.length && <p className="muted small">
-          {feedPool.length ? '暂无符合偏好的选题，可调整屏蔽词或查看综合榜。' : '暂无可推荐的选题'}
+          {updatingSource || !loaded ? '正在更新信源…' : feedPool.length
+            ? '暂无符合偏好的选题，可调整屏蔽词或查看综合榜。' : onlyUnread ? '暂无未读选题' : '暂无可推荐的选题'}
         </p>}
         {isPersonal && forYouResult.top.map((item, index) => (
           <button type="button" key={item.id} className="personal-rank-row" onClick={() => {

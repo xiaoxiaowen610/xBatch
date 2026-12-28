@@ -30,6 +30,21 @@ function outlets(next = false, unavailable = '') {
 }
 
 describe('两小时趋势采集', () => {
+  it('多义词需要技术语境，同一时段复用旧快照时也排除误匹配', async () => {
+    const prior: TrendSnapshot = { version: 1, generatedAt: t0.toISOString(), feeds: { Bluesky: {
+      sampledAt: t0.toISOString(), items: [
+        { id: 'a', rank: 1, title: 'An interview', description: 'Foreign agents planned protests' },
+        { id: 'b', rank: 2, title: 'Tools for autonomous coding agents' },
+      ],
+    } } };
+    const fresh = await collectTrends(undefined, async () => Response.json({ topics: [
+      { topic: 'Fans react to the final' }, { topic: 'Foreign agents' }, { topic: 'Browser agents' },
+      { topic: 'React Native document picker' }, { topic: 'Education funding' },
+    ] }), t0);
+    expect(fresh.feeds.Bluesky?.items.map(t => t.rank)).toEqual([3, 4]);
+    const same = await collectTrends(prior, outlets(), later(0.1));
+    expect(same.feeds.Bluesky?.items.map(t => t.id)).toEqual(['b']);
+  });
   it('保留技术主题的同义词和开发工具，过滤同名非技术话题，不改动原榜位置', async () => {
     const feed = outlets();
     const snapshot = await collectTrends(undefined, async url => String(url).includes('techtwitter.com')

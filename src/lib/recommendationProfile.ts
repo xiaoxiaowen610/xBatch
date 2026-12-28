@@ -66,15 +66,26 @@ export const interestGroups = INTERESTS.map(item => ({
   ...item, words: [...new Set(item.terms.split('|').map(normalizeText))],
 }));
 
-export function matchInterests(text: string) {
-  const matches = interestGroups.filter(group => group.words.some(term => hasTerm(text, term)));
+// These words also have common meanings in general news. Require evidence of the
+// technical sense before using them as a default interest or admitting a public topic.
+function matchesTopic(text: string, term: string, raw: string) {
+  if (!hasTerm(text, term)) return false;
+  if (term === 'agent') return raw.includes('智能体') || text === 'agent'
+    || /\b(ai|llm|mcp|coding|software|autonomous|sdk|tool|tools|runtime|browser|python|langchain|rag|claude|codex|gpt|agentic)\b|工作流|自动化|编程|开发|模型|工具调用|框架/.test(text);
+  if (term === 'react') return text === 'react' || /\breact(?:js|\s+(?:native|hooks?|router|components?|\d+))\b|\b(?:js|jsx|javascript|typescript|frontend|nextjs|vite|vue|css)\b|前端|组件|渲染|框架/.test(text)
+    || /\bReact(?:\.js)?\b/.test(raw);
+  return true;
+}
+
+export function matchInterests(text: string, raw = text) {
+  const matches = interestGroups.filter(group => group.words.some(term => matchesTopic(text, term, raw)));
   return matches.length > 1 ? matches.filter(g => g.id !== 'news') : matches;
 }
 
 // Shared public vocabulary only. No personal weights or custom words go to the collector.
 export function isCreatorTopic(raw: string) {
   const text = normalizeText(raw);
-  return interestGroups.some(g => g.words.some(term => hasTerm(text, term))
+  return interestGroups.some(g => g.id !== 'business' && g.words.some(term => matchesTopic(text, term, raw))
     && (g.id !== 'creation' || /\b(?:ai|veo|sora|comfyui|seedance|midjourney|remotion)\b|生图|图像生成|可灵/i.test(text)));
 }
 
