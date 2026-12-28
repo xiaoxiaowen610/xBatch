@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-28T23:44:23.560Z",
+  "generatedAt": "2026-12-28T23:47:37.703Z",
   "feeds": {
     "X": {
       "sampledAt": "2026-12-28T23:00:00+00:00",
@@ -173,7 +173,8 @@
           "volume": 2,
           "postId": "2137549254621122918"
         }
-      ]
+      ],
+      "stale": false
     },
     "Bluesky": {
       "sampledAt": "2026-12-28T23:44:23.560Z",
@@ -184,15 +185,9 @@
           "description": "Axios reports Trump officials told Republicans export limits make a Chinese attack \"inevitable.\"",
           "rank": 13,
           "feedPath": "/profile/did:plc:qrz3lhbyuxbeilrc6nekdqme/feed/b584955a701e"
-        },
-        {
-          "id": "fox guest blames cuba",
-          "title": "Fox guest blames Cuba",
-          "description": "A Heritage Foundation fellow claimed Cuban agents planned Minneapolis unrest and Gaza protests.",
-          "rank": 18,
-          "feedPath": "/profile/did:plc:qrz3lhbyuxbeilrc6nekdqme/feed/16e4e2c47e47"
         }
-      ]
+      ],
+      "stale": false
     },
     "HN": {
       "sampledAt": "2026-12-28T23:44:23.560Z",
@@ -327,7 +322,8 @@
           "url": "https://www.neowin.net/news/claude-desktop-quietly-ran-hidden-system-checks-on-users-pcs/",
           "publishedAt": "2026-12-28T18:51:26.000Z"
         }
-      ]
+      ],
+      "stale": false
     }
   }
 }
