@@ -1,0 +1,341 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-28T14:13:07.195Z",
+  "feeds": {
+    "X": {
+      "sampledAt": "2026-12-28T14:00:00+00:00",
+      "items": [
+        {
+          "id": "openai",
+          "title": "OpenAI",
+          "rank": 1,
+          "volume": 19,
+          "postId": "2137392219963208115"
+        },
+        {
+          "id": "anthropic",
+          "title": "Anthropic",
+          "rank": 2,
+          "volume": 14,
+          "postId": "2137509371512811597"
+        },
+        {
+          "id": "apple",
+          "title": "Apple",
+          "rank": 3,
+          "volume": 9,
+          "postId": "2137528158605701125"
+        },
+        {
+          "id": "microsoft",
+          "title": "Microsoft",
+          "rank": 4,
+          "volume": 9,
+          "postId": "2137425234005569852"
+        },
+        {
+          "id": "google",
+          "title": "Google",
+          "rank": 5,
+          "volume": 9,
+          "postId": "2137359308333756543"
+        },
+        {
+          "id": "claude",
+          "title": "Claude",
+          "rank": 6,
+          "volume": 8,
+          "postId": "2137519002725621815"
+        },
+        {
+          "id": "grok bot",
+          "title": "Grok Bot",
+          "rank": 9,
+          "volume": 6,
+          "postId": "2137517419166052693"
+        },
+        {
+          "id": "claude code",
+          "title": "Claude Code",
+          "rank": 10,
+          "volume": 6,
+          "postId": "2137447476391199208"
+        },
+        {
+          "id": "chatgpt",
+          "title": "ChatGPT",
+          "rank": 11,
+          "volume": 5,
+          "postId": "2137344298022478311"
+        },
+        {
+          "id": "nvidia",
+          "title": "NVIDIA",
+          "rank": 13,
+          "volume": 5,
+          "postId": "2137315336701808813"
+        },
+        {
+          "id": "spacex",
+          "title": "SpaceX",
+          "rank": 14,
+          "volume": 5,
+          "postId": "2137336522651414540"
+        },
+        {
+          "id": "codex",
+          "title": "Codex",
+          "rank": 16,
+          "volume": 4,
+          "postId": "2137447476391199208"
+        },
+        {
+          "id": "github",
+          "title": "GitHub",
+          "rank": 17,
+          "volume": 4,
+          "postId": "2137447476391199208"
+        },
+        {
+          "id": "grok",
+          "title": "Grok",
+          "rank": 20,
+          "volume": 4,
+          "postId": "2137411040883482751"
+        },
+        {
+          "id": "javascript",
+          "title": "JavaScript",
+          "rank": 24,
+          "volume": 3,
+          "postId": "2137546519419171159"
+        },
+        {
+          "id": "perplexity",
+          "title": "Perplexity",
+          "rank": 26,
+          "volume": 2,
+          "postId": "2137306673471742213"
+        },
+        {
+          "id": "vercel",
+          "title": "Vercel",
+          "rank": 27,
+          "volume": 2,
+          "postId": "2137429404385182045"
+        },
+        {
+          "id": "claude desktop",
+          "title": "Claude Desktop",
+          "rank": 31,
+          "volume": 2,
+          "postId": "2137509371512811597"
+        },
+        {
+          "id": "advent of claude",
+          "title": "Advent of Claude",
+          "rank": 33,
+          "volume": 2,
+          "postId": "2137277342913642794"
+        },
+        {
+          "id": "vibe coding",
+          "title": "vibe coding",
+          "rank": 37,
+          "volume": 2,
+          "postId": "2137306635764932931"
+        },
+        {
+          "id": "xai",
+          "title": "xAI",
+          "rank": 39,
+          "volume": 2,
+          "postId": "2137366169611092290"
+        },
+        {
+          "id": "grok build",
+          "title": "Grok Build",
+          "rank": 44,
+          "volume": 2,
+          "postId": "2137246492700094800"
+        }
+      ]
+    },
+    "Bluesky": {
+      "sampledAt": "2026-12-28T14:13:07.195Z",
+      "items": [
+        {
+          "id": "white house warns chip bill risks taiwan",
+          "title": "White House warns chip bill risks Taiwan",
+          "description": "Axios reports Trump officials told Republicans export limits make a Chinese attack \"inevitable.\"",
+          "rank": 20,
+          "feedPath": "/profile/did:plc:qrz3lhbyuxbeilrc6nekdqme/feed/1ea21f8fa117"
+        }
+      ]
+    },
+    "HN": {
+      "sampledAt": "2026-12-28T14:13:07.195Z",
+      "items": [
+        {
+          "id": "51086663",
+          "title": "SomebodyGPT – Humans Replace AI",
+          "rank": 2,
+          "volume": 70,
+          "comments": 37,
+          "author": "djbonka",
+          "url": "https://somebodygpt.com/",
+          "publishedAt": "2026-12-28T12:39:41.000Z"
+        },
+        {
+          "id": "51086990",
+          "title": "A SpaceX Odyssey: Hacking the Starlink User Terminal",
+          "rank": 5,
+          "volume": 22,
+          "comments": 3,
+          "author": "ersinesen",
+          "url": "https://events.ccc.de/congress/2026/hub/en/event/40c3-3336-a-spacex-odyssey-hacking-the-starlink-user-terminal/",
+          "publishedAt": "2026-12-28T13:07:00.000Z"
+        },
+        {
+          "id": "51080048",
+          "title": "M4 Max on Linux: up to 2.8× the battery life",
+          "rank": 7,
+          "volume": 622,
+          "comments": 311,
+          "author": "cwaffles",
+          "url": "https://axxzywastaken.github.io/aurora-feed/",
+          "publishedAt": "2026-12-28T00:56:44.000Z"
+        },
+        {
+          "id": "51086720",
+          "title": "FastAPI now supports MCP (powered by FastMCP)",
+          "rank": 10,
+          "volume": 25,
+          "comments": 6,
+          "author": "tiangolo",
+          "url": "https://fastapi.tiangolo.com/tutorial/mcp/",
+          "publishedAt": "2026-12-28T12:43:26.000Z"
+        },
+        {
+          "id": "51041372",
+          "title": "Using Codex for echolocation on a Pixel 8",
+          "rank": 12,
+          "volume": 38,
+          "comments": 10,
+          "author": "keithgroves",
+          "url": "https://corlin.io/echo-orbit",
+          "publishedAt": "2026-12-24T19:00:05.000Z"
+        },
+        {
+          "id": "51081476",
+          "title": "University of Arizona Systems Down After Cybersecurity Incident",
+          "rank": 14,
+          "volume": 156,
+          "comments": 13,
+          "author": "ircompute",
+          "url": "https://it.arizona.edu/incident",
+          "publishedAt": "2026-12-28T03:45:35.000Z"
+        },
+        {
+          "id": "51080837",
+          "title": "Anthropic engineer confirms putting a trojan in Claude Desktop",
+          "rank": 15,
+          "volume": 1901,
+          "comments": 540,
+          "author": "stefan_",
+          "url": "https://twitter.com/addyosmani/status/2137276318526148657",
+          "publishedAt": "2026-12-28T02:32:15.000Z"
+        },
+        {
+          "id": "51075712",
+          "title": "JSON Huang: an algorithm for parsing JSON on GPUs",
+          "rank": 20,
+          "volume": 610,
+          "comments": 105,
+          "author": "matthewmatthew",
+          "url": "http://chunkofcoal.com/posts/gpu-json/",
+          "publishedAt": "2026-12-27T16:51:00.000Z"
+        },
+        {
+          "id": "51079804",
+          "title": "AI in 2050: Three obsessions and a utopia",
+          "rank": 24,
+          "volume": 158,
+          "comments": 109,
+          "author": "andsoitis",
+          "url": "https://royalsociety.org/opinions/2026/12/ai-in-2050-three-obsessions-and-a-utopia/",
+          "publishedAt": "2026-12-28T00:19:36.000Z"
+        },
+        {
+          "id": "51086851",
+          "title": "Claude Now Downgrades to 4.8",
+          "rank": 31,
+          "volume": 12,
+          "comments": 1,
+          "author": "monicaph",
+          "publishedAt": "2026-12-28T12:54:57.000Z"
+        },
+        {
+          "id": "51073598",
+          "title": "Nvidia's AI chips use 6–9% of world EUV capacity, up from 1% in 2023",
+          "rank": 36,
+          "volume": 419,
+          "comments": 326,
+          "author": "acossta",
+          "url": "https://epoch.ai/data-insights/nvidia-euv-capacity-share",
+          "publishedAt": "2026-12-27T13:29:24.000Z"
+        },
+        {
+          "id": "51072336",
+          "title": "Asahi Linux Progress Linux 7.4",
+          "rank": 37,
+          "volume": 533,
+          "comments": 215,
+          "author": "hjun1052",
+          "url": "https://asahilinux.org/2026/12/progress-report-7-4/",
+          "publishedAt": "2026-12-27T10:13:54.000Z"
+        },
+        {
+          "id": "51086611",
+          "title": "Anthropic is stealing researchers' work worldwide–and banning their accounts",
+          "rank": 39,
+          "volume": 18,
+          "comments": 0,
+          "author": "helsinkiandrew",
+          "url": "https://twitter.com/centendwiz/status/2137249654743941211",
+          "publishedAt": "2026-12-28T12:36:17.000Z"
+        },
+        {
+          "id": "51079241",
+          "title": "Anthropic engineer: \"Claude should be allowed to kill in some circumstances\"",
+          "rank": 40,
+          "volume": 497,
+          "comments": 354,
+          "author": "rot33",
+          "url": "https://twitter.com/nicodalporto/status/2137242152950452287",
+          "publishedAt": "2026-12-27T23:05:55.000Z"
+        },
+        {
+          "id": "51087197",
+          "title": "AI will go down as the worst invention by humankind",
+          "rank": 43,
+          "volume": 10,
+          "comments": 4,
+          "author": "AmbroseBierce",
+          "url": "https://ivanca.github.io/ai/2026/12/28/ai-will-go-down-as-the-worst-invention-by-humankind/",
+          "publishedAt": "2026-12-28T13:25:04.000Z"
+        },
+        {
+          "id": "51036952",
+          "title": "DotMatrix: A coding font struck dot by dot",
+          "rank": 45,
+          "volume": 25,
+          "comments": 2,
+          "author": "g0xA52A2A",
+          "url": "https://gissio.github.io/font_DotMatrix/",
+          "publishedAt": "2026-12-24T12:51:29.000Z"
+        }
+      ]
+    }
+  }
+}
