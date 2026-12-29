@@ -35,8 +35,15 @@ import { DiscoverArt } from '../components/DiscoverArt';
 import { Modal } from '../components/Modal';
 import { ReadingSteps } from '../components/ReadingSteps';
 import { InterestSettings, RecommendationPanel } from '../components/RecommendationPanel';
+import { TopicBriefsView } from '../components/TopicBriefsView';
 import { XLogo } from '../components/XLogo';
 import { SOURCE_DEFS, useDiscoveryFeeds } from '../hooks/useDiscoveryFeeds';
+import {
+  loadTopicBriefs,
+  SAMPLE_TOPIC_BRIEFS,
+  type TopicBrief,
+  type TopicBriefLoadResult,
+} from '../lib/topicBriefs';
 import {
   buildHotRankList,
   DEFAULT_FILTERS,
@@ -75,6 +82,7 @@ export interface ArticleSequence {
 
 interface DiscoverPageProps {
   discovery?: ReturnType<typeof useDiscoveryFeeds>;
+  autoLoadBriefs?: boolean;
   signedIn?: boolean;
   materials: Material[];
   topicMaterials?: TopicMaterial[];
@@ -84,10 +92,12 @@ interface DiscoverPageProps {
   mutedIds: string[];
   onToggleMute: (candidateId: string) => Promise<boolean>;
   onCollectCandidate: (candidate: DiscoverCandidate) => Promise<Material>;
+  onCollectBrief?: (brief: TopicBrief) => Promise<Material | void>;
   onNote?: (candidate: DiscoverCandidate) => void;
   onExtractArticle?: (candidate: DiscoverCandidate, saved?: Material, preview?: boolean, sequence?: ArticleSequence) => void;
   onOpenXResearch: (candidate: DiscoverCandidate, saved?: Material) => void;
   onDraftCandidate: (candidate: DiscoverCandidate, saved?: Material) => Promise<void>;
+  onDraftBrief?: (brief: TopicBrief, angleIndex?: number) => Promise<void>;
   onOpenMerge: (candidates: DiscoverCandidate[]) => void;
   onOpenTopicResearch?: (params: { topicTitle: string; candidates: DiscoverCandidate[] }) => void;
   onAccount?: () => void;
@@ -100,6 +110,7 @@ interface DiscoverPageProps {
 
 export function DiscoverPage({
   discovery,
+  autoLoadBriefs = import.meta.env.MODE !== 'test',
   signedIn = false,
   materials,
   topicMaterials,
@@ -109,10 +120,12 @@ export function DiscoverPage({
   mutedIds,
   onToggleMute,
   onCollectCandidate,
+  onCollectBrief,
   onNote,
   onExtractArticle,
   onOpenXResearch,
   onDraftCandidate,
+  onDraftBrief,
   onOpenMerge,
   onOpenTopicResearch,
   onAccount,
@@ -122,6 +135,13 @@ export function DiscoverPage({
   onNavigateIdeas,
   onToast,
 }: DiscoverPageProps) {
+  const [discoverMode, setDiscoverMode] = useState<'briefs' | 'raw'>(autoLoadBriefs ? 'briefs' : 'raw');
+  const [briefState, setBriefState] = useState<TopicBriefLoadResult>(() => ({
+    status: 'unconfigured',
+    briefs: SAMPLE_TOPIC_BRIEFS,
+  }));
+  const [briefsLoading, setBriefsLoading] = useState(false);
+  const briefsFetchedRef = useRef(false);
   const [tab, setTab] = useState<DiscoverTab>('今日推荐');
   const [filters, setFilters] = useState<DiscoverFilters>({ ...DEFAULT_FILTERS, sort: '推荐优先' });
   const [keyword, setKeyword] = useState('');
@@ -139,6 +159,42 @@ export function DiscoverPage({
   const [newRssUrl, setNewRssUrl] = useState('');
   const [newBlockedAuthor, setNewBlockedAuthor] = useState('');
   const [subInputError, setSubInputError] = useState('');
+
+  const refreshBriefs = async (manual = false) => {
+    setBriefsLoading(true);
+    try {
+      const next = await loadTopicBriefs();
+      briefsFetchedRef.current = true;
+      if (next.status === 'unavailable') {
+        setBriefState({
+          status: 'unconfigured',
+          briefs: SAMPLE_TOPIC_BRIEFS,
+          warning: next.warning,
+        });
+        if (!manual) setDiscoverMode('raw');
+        else onToast(next.warning || '暂时无法刷新选题简报');
+      } else {
+        setBriefState(next);
+        if (manual) {
+          onToast(next.status === 'live' ? `已刷新 ${next.briefs.length} 条中文选题简报` : '当前为示例简报，配置 LLM_API_KEY 后自动更新');
+        }
+      }
+    } finally {
+      setBriefsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!autoLoadBriefs || briefsFetchedRef.current) return;
+    void refreshBriefs(false);
+  }, [autoLoadBriefs]);
+
+  const switchDiscoverMode = (next: 'briefs' | 'raw') => {
+    setDiscoverMode(next);
+    if (next === 'briefs' && !briefsFetchedRef.current) {
+      void refreshBriefs(false);
+    }
+  };
 
   const standalone = useDiscoveryFeeds(!discovery, signedIn, true, false);
   const {
@@ -612,29 +668,80 @@ export function DiscoverPage({
       <header className="page-header discover-header between">
         <div className="row discover-title-row">
           <h1>发现</h1>
-          <span className="date-label" title={activeLiveSourceLabel}>{activeLiveSourceLabel}</span>
+          <div className="discover-mode-switch" role="tablist" aria-label="发现视图切换">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={discoverMode === 'briefs'}
+              className={discoverMode === 'briefs' ? 'selected' : ''}
+              onClick={() => switchDiscoverMode('briefs')}
+            >
+              选题简报
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={discoverMode === 'raw'}
+              className={discoverMode === 'raw' ? 'selected' : ''}
+              onClick={() => switchDiscoverMode('raw')}
+            >
+              原始信源
+            </button>
+          </div>
+          {discoverMode === 'raw' && (
+            <span className="date-label" title={activeLiveSourceLabel}>{activeLiveSourceLabel}</span>
+          )}
         </div>
         <div className="row header-actions">
-          <button
-            type="button"
-            className="button discover-mobile-rank-btn"
-            onClick={() => { setReading(null); rankScroll.current = 0; setRankModalOpen(true); }}
-          >
-            <Flame size={15} className="flame-icon" />热榜
-          </button>
+          {discoverMode === 'raw' && (
+            <button
+              type="button"
+              className="button discover-mobile-rank-btn"
+              onClick={() => { setReading(null); rankScroll.current = 0; setRankModalOpen(true); }}
+            >
+              <Flame size={15} className="flame-icon" />热榜
+            </button>
+          )}
           <button type="button" className="button" onClick={onImportLink}>
             <Link2 size={15} />导入链接
           </button>
-          <button type="button" className="icon-button phone-only" aria-label="刷新发现" disabled={updating || !loaded}
-            onClick={() => updateFeed()}><RefreshCw size={17} className={updating ? 'spin' : ''} /></button>
-          <button type="button" className="icon-button phone-only" aria-label="更多发现工具" aria-expanded={toolsOpen}
-            onClick={() => setToolsOpen(!toolsOpen)}><MoreHorizontal size={20} /></button>
+          {discoverMode === 'raw' && (
+            <>
+              <button type="button" className="icon-button phone-only" aria-label="刷新发现" disabled={updating || !loaded}
+                onClick={() => updateFeed()}><RefreshCw size={17} className={updating ? 'spin' : ''} /></button>
+              <button type="button" className="icon-button phone-only" aria-label="更多发现工具" aria-expanded={toolsOpen}
+                onClick={() => setToolsOpen(!toolsOpen)}><MoreHorizontal size={20} /></button>
+            </>
+          )}
           <button type="button" className="button button-primary desktop-action" onClick={onNewDraft}>
             <Plus size={16} />新建创作
           </button>
         </div>
       </header>
 
+      {discoverMode === 'briefs' ? (
+        <TopicBriefsView
+          state={briefState}
+          loading={briefsLoading}
+          materials={materials}
+          onRefresh={() => void refreshBriefs(true)}
+          onDraftBrief={async (brief, angleIndex) => {
+            if (onDraftBrief) {
+              await onDraftBrief(brief, angleIndex);
+            } else {
+              onNewDraft();
+            }
+          }}
+          onCollectBrief={async (brief) => {
+            if (onCollectBrief) {
+              await onCollectBrief(brief);
+            }
+          }}
+          onOpenMaterial={onOpenMaterial}
+          onOpenRawFeeds={() => switchDiscoverMode('raw')}
+        />
+      ) : (
+        <>
       <div className={`between wrap-row discover-sync ${toolsOpen ? 'tools-open' : ''}`}>
         <div className="row wrap-row tiny muted" aria-live="polite">
           {hasLiveSnapshot && latestFetchTime
@@ -1120,6 +1227,8 @@ export function DiscoverPage({
           </div>
         </aside>
       </div>
+        </>
+      )}
 
       {detailCandidate && (() => {
         const saved = findSavedMaterial(detailCandidate);

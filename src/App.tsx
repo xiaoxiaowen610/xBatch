@@ -30,6 +30,7 @@ import { readiness } from './lib/routine';
 import { EntryConflict } from './components/EntryConflict';
 import { draftTitle, newDraft, fullText, plainText } from './lib/drafts';
 import { findDuplicateMaterial, isBenefitExpired, normalizeMaterialUrl } from './lib/materials';
+import { briefToMaterialInput, buildBriefDraftContent, type TopicBrief } from './lib/topicBriefs';
 import { formatResearchArchiveSummary } from './lib/topicResearch';
 import { DiscoverPage, type ArticleSequence } from './pages/DiscoverPage';
 import { EditorPage } from './pages/EditorPage';
@@ -415,6 +416,36 @@ export default function App() {
     await handleDraftFromMaterial(material);
   }, [handleCollectCandidate, handleDraftFromMaterial]);
 
+  const handleCollectBrief = useCallback(async (brief: TopicBrief) => {
+    const existing = workspace.materials.find((m) => !m.deletedAt && m.discoverId === brief.id);
+    if (existing) {
+      showToast('该选题简报已在灵感库中');
+      return existing;
+    }
+    const result = await workspace.saveMaterial(briefToMaterialInput(brief));
+    showToast(result.duplicated ? '相关出处已在灵感库中，已保留原笔记' : '已将选题简报存入灵感');
+    return result.material;
+  }, [workspace.materials, workspace.saveMaterial, showToast]);
+
+  const handleDraftBrief = useCallback(async (brief: TopicBrief, angleIndex?: number) => {
+    try {
+      const material = await handleCollectBrief(brief);
+      const seed = buildBriefDraftContent(brief, angleIndex);
+      const draft = await workspace.saveDraft({
+        ...newDraft(),
+        kind: seed.kind,
+        title: seed.title,
+        topic: seed.topic,
+        body: seed.body,
+        materialIds: material ? [material.id] : [],
+      });
+      openDraftInEditor(draft.id);
+      showToast(angleIndex !== undefined ? '已带入该切入角度起草' : '已带着选题简报进入起草');
+    } catch (reason) {
+      showToast(reason instanceof Error ? reason.message : '无法创建草稿');
+    }
+  }, [handleCollectBrief, workspace.saveDraft, openDraftInEditor, showToast]);
+
   const persistMergedMaterials = useCallback(async (params: {
     topicTitle: string;
     personalAddition: string;
@@ -550,6 +581,7 @@ export default function App() {
             mutedIds={workspace.mutedDiscoverIds}
             onToggleMute={workspace.toggleMuteDiscover}
             onCollectCandidate={handleCollectCandidate}
+            onCollectBrief={handleCollectBrief}
             onNote={candidate => setNote({ candidate })}
             onExtractArticle={(candidate, saved, preview, sequence) => setReading({
               item: candidateToMergeItem(candidate, saved), preview, candidate, sequence,
@@ -572,6 +604,7 @@ export default function App() {
               })
             }
             onDraftCandidate={handleDraftCandidate}
+            onDraftBrief={handleDraftBrief}
             onOpenMerge={(candidates) =>
               setMergeItems(
                 candidates.map((cand) => {

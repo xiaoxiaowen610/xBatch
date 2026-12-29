@@ -49,6 +49,7 @@ export function EditorPage({ draft: initialDraft, assets, relatedMaterials = [],
   const [sideTab, setSideTab] = useState<'preview' | 'refs'>('preview');
   const [refsOpen, setRefsOpen] = useState(false);
   const [metaOpen, setMetaOpen] = useState(false);
+  const [formatOpen, setFormatOpen] = useState(initialDraft.kind === 'long');
   const cursor = useRef<{ start: number; end: number; body: string } | null>(null);
   function rememberCursor(field: HTMLTextAreaElement) {
     cursor.current = { start: field.selectionStart, end: field.selectionEnd, body: field.value };
@@ -65,6 +66,8 @@ export function EditorPage({ draft: initialDraft, assets, relatedMaterials = [],
     if (initialDraft.id !== baseline.id) {
       baselineRef.current = initialDraft;
       setDraft(initialDraft);
+      setMetaOpen(false);
+      setFormatOpen(initialDraft.kind === 'long');
       return;
     }
     setDraft((current) => {
@@ -216,22 +219,73 @@ export function EditorPage({ draft: initialDraft, assets, relatedMaterials = [],
             </button>
           </div>
         </div>
-        {draft.kind === 'short' && <button type="button" className="phone-only editor-meta-toggle"
-          aria-expanded={metaOpen} onClick={() => setMetaOpen(!metaOpen)}>
-          {metaOpen ? '收起标题和选题' : draft.title || draft.topic || '添加标题和选题'} <span>{metaOpen ? '−' : '+'}</span>
-        </button>}
-        <div className={`editor-title-wrap ${draft.kind === 'short' && !metaOpen ? 'mobile-hidden' : ''}`}><input className="editor-title" aria-label="稿件标题" placeholder="给这篇稿件起个标题" value={draft.title} onChange={(event) => update({ ...draft, title: event.target.value })} /><input className="editor-topic" aria-label="所属选题" placeholder="所属选题，例如：X Batch 开发日志" value={draft.topic} onChange={(event) => update({ ...draft, topic: event.target.value })} /></div>
+        {draft.kind === 'short' && (
+          <button
+            type="button"
+            className="editor-meta-toggle"
+            aria-expanded={metaOpen || Boolean(draft.title.trim() || draft.topic.trim())}
+            onClick={() => setMetaOpen(!metaOpen)}
+          >
+            <span>{metaOpen ? '收起标题和选题' : draft.title || draft.topic || '添加标题或选题（可选）'}</span>
+            <b>{metaOpen ? '−' : '+'}</b>
+          </button>
+        )}
+        <div
+          className={`editor-title-wrap ${
+            draft.kind === 'short' && !metaOpen && !draft.title.trim() && !draft.topic.trim()
+              ? 'is-collapsed'
+              : draft.kind === 'short' && !metaOpen
+                ? 'mobile-hidden'
+                : ''
+          }`}
+        >
+          <input className="editor-title" aria-label="稿件标题" placeholder="给这篇稿件起个标题" value={draft.title} onChange={(event) => update({ ...draft, title: event.target.value })} />
+          <input className="editor-topic" aria-label="所属选题" placeholder="所属选题，例如：Agent 工作流" value={draft.topic} onChange={(event) => update({ ...draft, topic: event.target.value })} />
+        </div>
         <div className="editor-toolbar">
-          <div className="kind-switch"><button className={draft.kind === 'short' ? 'selected' : ''} onClick={() => update({ ...draft, kind: 'short' })}>短帖</button><button className={draft.kind === 'long' ? 'selected' : ''} onClick={() => update({ ...draft, kind: 'long' })}>长文</button></div>
+          <div className="kind-switch">
+            <button
+              className={draft.kind === 'short' ? 'selected' : ''}
+              onClick={() => {
+                setFormatOpen(false);
+                update({ ...draft, kind: 'short' });
+              }}
+            >
+              短帖
+            </button>
+            <button
+              className={draft.kind === 'long' ? 'selected' : ''}
+              onClick={() => {
+                setFormatOpen(true);
+                update({ ...draft, kind: 'long' });
+              }}
+            >
+              长文
+            </button>
+          </div>
           <span className="toolbar-divider" />
           <div className="editor-format-strip">
-            <button className="icon-button" title="加粗" aria-label="加粗" onClick={() => format('**', '**')}><Bold size={17} /></button>
-            <button className="icon-button" title="二级标题" aria-label="二级标题" onClick={() => format('## ')}><Heading2 size={17} /></button>
-            <button className="icon-button" title="列表" aria-label="列表" onClick={() => format('- ')}><List size={17} /></button>
-            <button className="icon-button" title="插入链接" aria-label="插入链接" onClick={() => format('[', '](https://)', '链接说明')}><Link2 size={17} /></button>
-            <button className="icon-button" title="代码块" aria-label="代码块" onClick={() => format('\n```\n', '\n```\n', '命令或代码')}><Code2 size={17} /></button>
-            <span className="toolbar-divider" />
             <button className="icon-button" title="添加图片" aria-label="添加图片" onClick={() => fileInput.current?.click()}><ImagePlus size={18} /></button>
+            {draft.kind === 'short' && (
+              <button
+                type="button"
+                className={`button button-small editor-format-toggle ${formatOpen ? 'is-open' : ''}`}
+                aria-expanded={formatOpen}
+                onClick={() => setFormatOpen((open) => !open)}
+              >
+                格式
+              </button>
+            )}
+            {(draft.kind === 'long' || formatOpen) && (
+              <>
+                <span className="toolbar-divider" />
+                <button className="icon-button" title="加粗" aria-label="加粗" onClick={() => format('**', '**')}><Bold size={17} /></button>
+                <button className="icon-button" title="二级标题" aria-label="二级标题" onClick={() => format('## ')}><Heading2 size={17} /></button>
+                <button className="icon-button" title="列表" aria-label="列表" onClick={() => format('- ')}><List size={17} /></button>
+                <button className="icon-button" title="插入链接" aria-label="插入链接" onClick={() => format('[', '](https://)', '链接说明')}><Link2 size={17} /></button>
+                <button className="icon-button" title="代码块" aria-label="代码块" onClick={() => format('\n```\n', '\n```\n', '命令或代码')}><Code2 size={17} /></button>
+              </>
+            )}
             <button className="icon-button desktop-action" title={focusMode ? '退出专注模式' : '专注模式'} aria-label={focusMode ? '退出专注模式' : '专注模式'} onClick={() => setFocusMode((curr) => !curr)}>
               {focusMode ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
             </button>
@@ -251,7 +305,7 @@ export function EditorPage({ draft: initialDraft, assets, relatedMaterials = [],
         </div>
         <div className="editor-write-view">
           <textarea ref={textarea} className="editor-body"
-            onBlur={event => rememberCursor(event.currentTarget)} onSelect={event => rememberCursor(event.currentTarget)} aria-label="稿件正文" placeholder="写下一个发现，或者直接粘贴截图…" value={draft.body} onChange={(event) => update({ ...draft, body: event.target.value })} onPaste={handlePaste} spellCheck="false" />
+            onBlur={event => rememberCursor(event.currentTarget)} onSelect={event => rememberCursor(event.currentTarget)} aria-label="稿件正文" placeholder="直接写下你的观点或实测，支持粘贴截图…" value={draft.body} onChange={(event) => update({ ...draft, body: event.target.value })} onPaste={handlePaste} spellCheck="false" />
           {draftAssets.length > 0 && <div className="editor-assets">{draftAssets.map((asset) => <figure key={asset.id}><AssetImage asset={asset} alt="稿件配图" width={640} height={420} /><button className="asset-remove" aria-label={`移除图片 ${asset.name}`} title="从当前稿件移除，历史发布快照不受影响" onClick={() => update({ ...draft, assetIds: draft.assetIds.filter((id) => id !== asset.id) })}><X size={16} /></button><figcaption><span>{asset.name}</span>{!asset.synced && <Cloud size={13} />}<AssetDownload asset={asset} label="保存" /></figcaption></figure>)}</div>}
         </div>
       </section>

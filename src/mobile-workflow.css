@@ -117,7 +117,7 @@
     width: 100%; align-items: center; justify-content: space-between; padding: 6px 16px;
     gap: 5px; min-height: 36px; color: var(--muted); font-size: 13px; text-align: left; overflow-wrap: anywhere;
   }
-  .editor-meta-toggle span { color: var(--blue); font-size: 18px; }
+  .editor-meta-toggle b { color: var(--blue); font-size: 18px; }
   .editor-title-wrap.mobile-hidden { display: none; }
   .editor-topic { font-size: 16px; }
   .editor-body { min-height: max(250px, calc(100dvh - 218px - env(safe-area-inset-bottom))); resize: none; }

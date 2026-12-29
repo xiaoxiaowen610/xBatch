@@ -310,7 +310,7 @@ export function QuickCaptureModal({
         <label className="field">
           <span>{mode === 'import' ? '粘贴一个或多个链接，可附一句个人判断' : '写想法、贴链接或粘贴截图'}</span>
           <textarea
-            rows={4}
+            rows={5}
             data-focus
             aria-label="想法和链接"
             disabled={submitting}

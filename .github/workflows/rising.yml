@@ -9,6 +9,7 @@ on:
     paths:
       - .github/workflows/rising.yml
       - scripts/collect-trends.mts
+      - scripts/generate-briefs.mts
 
 permissions:
   contents: write
@@ -27,17 +28,29 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Sample topics and publish only the snapshot to trend-data
+      - name: Sample topics, generate Chinese briefs (when LLM_API_KEY is set), and publish to trend-data
         shell: bash
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_BASE_URL: ${{ vars.LLM_BASE_URL || secrets.LLM_BASE_URL }}
+          LLM_MODEL: ${{ vars.LLM_MODEL || secrets.LLM_MODEL }}
+          LLM_PROVIDER: ${{ vars.LLM_PROVIDER || secrets.LLM_PROVIDER }}
         run: |
           set -euo pipefail
           snapshot="$RUNNER_TEMP/rising.json"
+          briefs="$RUNNER_TEMP/briefs.json"
           previous=$(git ls-remote --heads origin refs/heads/trend-data)
           if [[ -n "$previous" ]]; then
             git fetch --no-tags --depth=1 origin refs/heads/trend-data
             git show FETCH_HEAD:rising.json > "$snapshot"
+            git show FETCH_HEAD:briefs.json > "$briefs" 2>/dev/null || true
           fi
           node scripts/collect-trends.mts "$snapshot"
+          if [[ -n "${LLM_API_KEY:-}" ]]; then
+            node scripts/generate-briefs.mts "$snapshot" "$briefs" || echo "::warning::LLM brief generation failed; keeping previous briefs.json if present"
+          else
+            echo "LLM_API_KEY secret not set; skipping briefs.json generation"
+          fi
           if [[ -n "$previous" ]]; then
             git switch --detach FETCH_HEAD
           else
@@ -45,8 +58,12 @@ jobs:
           fi
           cp "$snapshot" rising.json
           git add -- rising.json
+          if [[ -s "$briefs" ]]; then
+            cp "$briefs" briefs.json
+            git add -- briefs.json
+          fi
           git diff --cached --quiet && exit 0
           git -c user.name='github-actions[bot]' \
               -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-              commit -m 'data: refresh rising topics'
+              commit -m 'data: refresh rising topics and Chinese briefs'
           git push origin HEAD:refs/heads/trend-data
