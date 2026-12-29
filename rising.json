@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-29T11:16:21.820Z",
+  "generatedAt": "2026-12-29T11:28:02.320Z",
   "feeds": {
     "X": {
       "sampledAt": "2026-12-29T11:00:00+00:00",
@@ -455,17 +455,19 @@
           "previousVolume": 1
         }
       ],
-      "previousAt": "2026-12-29T10:00:00+00:00"
+      "previousAt": "2026-12-29T10:00:00+00:00",
+      "stale": false
     },
     "Bluesky": {
-      "sampledAt": "2026-12-29T10:47:23.178Z",
+      "sampledAt": "2026-12-29T11:28:02.320Z",
       "items": [
         {
           "id": "first video game you remember",
           "title": "First video game you remember",
           "description": "Users repost a prompt sharing their earliest gaming memories, like Ecco the Dolphin and Pokémon.",
-          "rank": 7,
-          "feedPath": "/profile/did:plc:qrz3lhbyuxbeilrc6nekdqme/feed/33447c2cfcc7"
+          "rank": 9,
+          "feedPath": "/profile/did:plc:qrz3lhbyuxbeilrc6nekdqme/feed/33447c2cfcc7",
+          "previousRank": 7
         },
         {
           "id": "white house warns chip bill risks taiwan",
@@ -473,200 +475,205 @@
           "description": "Axios reports Trump officials told Republicans export limits make a Chinese attack \"inevitable.\"",
           "rank": 16,
           "feedPath": "/profile/did:plc:qrz3lhbyuxbeilrc6nekdqme/feed/b584955a701e",
-          "previousRank": 18
+          "previousRank": 16
         }
       ],
-      "previousAt": "2026-12-29T09:54:34.130Z",
-      "stale": false
+      "previousAt": "2026-12-29T10:47:23.178Z"
     },
     "HN": {
-      "sampledAt": "2026-12-29T10:47:23.178Z",
+      "sampledAt": "2026-12-29T11:28:02.320Z",
       "items": [
         {
           "id": "51097445",
           "title": "Removing a fraud prevention test from Claude",
           "rank": 1,
-          "volume": 691,
-          "comments": 485,
+          "volume": 739,
+          "comments": 535,
           "author": "matthieu_bl",
           "url": "https://support.claude.com/en/articles/19289096-removing-a-fraud-prevention-test-from-claude",
           "publishedAt": "2026-12-29T01:18:53.000Z",
           "previousRank": 1,
-          "previousVolume": 622,
-          "previousComments": 422
+          "previousVolume": 691,
+          "previousComments": 485
         },
         {
           "id": "51093131",
           "title": "The Mind of a DeepSeek Engineer",
           "rank": 3,
-          "volume": 632,
-          "comments": 303,
+          "volume": 664,
+          "comments": 310,
           "author": "airhangerf15",
           "url": "https://www.fredgao.com/p/inside-the-mind-of-a-deepseek-engineer",
           "publishedAt": "2026-12-28T19:51:59.000Z",
           "previousRank": 3,
-          "previousVolume": 606,
-          "previousComments": 292
+          "previousVolume": 632,
+          "previousComments": 303
         },
         {
           "id": "51079151",
           "title": "Show HN: gpucc – An experimental fully GPU-based C compiler",
-          "rank": 13,
-          "volume": 51,
-          "comments": 22,
+          "rank": 11,
+          "volume": 61,
+          "comments": 27,
           "author": "kklemon",
           "url": "https://github.com/kklemon/gpucc",
           "publishedAt": "2026-12-27T22:56:12.000Z",
-          "previousRank": 12,
-          "previousVolume": 44,
-          "previousComments": 20
+          "previousRank": 13,
+          "previousVolume": 51,
+          "previousComments": 22
         },
         {
           "id": "51093851",
           "title": "Check if Claude Desktop's hidden device check ran on your computer",
           "rank": 15,
-          "volume": 966,
-          "comments": 332,
+          "volume": 985,
+          "comments": 337,
           "author": "prototo3",
           "url": "https://github.com/LayoutXML/Umber-Finch-check",
           "publishedAt": "2026-12-28T20:36:56.000Z",
           "previousRank": 15,
-          "previousVolume": 951,
-          "previousComments": 326
+          "previousVolume": 966,
+          "previousComments": 332
+        },
+        {
+          "id": "51101734",
+          "title": "UK jobs being 'devoured' by AI",
+          "rank": 18,
+          "volume": 20,
+          "comments": 15,
+          "author": "tomnext",
+          "url": "https://www.theguardian.com/technology/2026/dec/29/uk-jobs-being-devoured-by-ai-says-boss-of-recruitment-firm-reed",
+          "publishedAt": "2026-12-29T10:41:16.000Z"
         },
         {
           "id": "51093501",
           "title": "Linux man-pages are no longer maintained due to lack of funding",
-          "rank": 18,
-          "volume": 829,
-          "comments": 373,
+          "rank": 20,
+          "volume": 848,
+          "comments": 385,
           "author": "LawnGnome",
           "url": "https://lwn.net/ml/all/ay2sbs7hA4yy04_x@devuan/",
           "publishedAt": "2026-12-28T20:16:25.000Z",
-          "previousRank": 16,
-          "previousVolume": 816,
-          "previousComments": 369
+          "previousRank": 18,
+          "previousVolume": 829,
+          "previousComments": 373
         },
         {
           "id": "51069475",
           "title": "Lockfree Programming: A Mental Model",
-          "rank": 21,
-          "volume": 144,
-          "comments": 36,
+          "rank": 22,
+          "volume": 154,
+          "comments": 38,
           "author": "ibobev",
           "url": "https://xorvoid.com/lockfree_programming_a_mental_model.html",
           "publishedAt": "2026-12-27T02:22:32.000Z",
-          "previousRank": 22,
-          "previousVolume": 137,
-          "previousComments": 33
+          "previousRank": 21,
+          "previousVolume": 144,
+          "previousComments": 36
         },
         {
           "id": "51099304",
           "title": "32Silicon – Run 32-bit Mac apps on Apple Silicon without Rosetta",
-          "rank": 24,
-          "volume": 29,
+          "rank": 28,
+          "volume": 30,
           "comments": 7,
           "author": "Diraan",
           "url": "https://github.com/JacksonDam/32Silicon",
           "publishedAt": "2026-12-29T05:21:30.000Z",
-          "previousRank": 21,
-          "previousVolume": 23,
-          "previousComments": 3
+          "previousRank": 24,
+          "previousVolume": 29,
+          "previousComments": 7
         },
         {
           "id": "51067945",
           "title": "Swipterm: Boot unmodified ARM64 Linux kernels on iOS",
-          "rank": 33,
-          "volume": 23,
+          "rank": 34,
+          "volume": 24,
           "comments": 9,
           "author": "polyrand",
           "url": "https://github.com/swipt-automation/Swipterm",
           "publishedAt": "2026-12-26T23:11:07.000Z",
-          "previousRank": 31,
-          "previousVolume": 21,
-          "previousComments": 8
+          "previousRank": 33,
+          "previousVolume": 23,
+          "previousComments": 9
+        },
+        {
+          "id": "51101985",
+          "title": "Anthropic removes Claude feature that silently scanned your devices",
+          "rank": 36,
+          "volume": 3,
+          "comments": 0,
+          "author": "frabjoused",
+          "url": "https://www.theverge.com/ai-artificial-intelligence/1063167/anthropic-claude-umber-finch-module-device-scanner",
+          "publishedAt": "2026-12-29T11:12:53.000Z"
         },
         {
           "id": "51098769",
           "title": "Every \"rogue AI\" incident was prompted to go rogue",
-          "rank": 34,
-          "volume": 352,
-          "comments": 180,
+          "rank": 37,
+          "volume": 363,
+          "comments": 184,
           "author": "razorbeamz",
           "url": "https://emeraldbook.org/news/dec-2526-2/",
           "publishedAt": "2026-12-29T04:13:21.000Z",
-          "previousRank": 33,
-          "previousVolume": 342,
-          "previousComments": 168
+          "previousRank": 34,
+          "previousVolume": 352,
+          "previousComments": 180
         },
         {
           "id": "51086720",
           "title": "FastAPI now supports MCP (powered by FastMCP)",
-          "rank": 37,
-          "volume": 210,
+          "rank": 38,
+          "volume": 211,
           "comments": 47,
           "author": "tiangolo",
           "url": "https://fastapi.tiangolo.com/tutorial/mcp/",
           "publishedAt": "2026-12-28T12:43:26.000Z",
           "previousRank": 37,
-          "previousVolume": 208,
+          "previousVolume": 210,
           "previousComments": 47
         },
         {
           "id": "51093899",
           "title": "Fraude – Anthropic Wall of Shame",
-          "rank": 42,
+          "rank": 46,
           "volume": 496,
           "comments": 95,
           "author": "hdjY28",
           "url": "https://edison-land.github.io/fraude/?lang=en",
           "publishedAt": "2026-12-28T20:39:57.000Z",
-          "previousRank": 40,
-          "previousVolume": 493,
+          "previousRank": 42,
+          "previousVolume": 496,
           "previousComments": 95
         },
         {
           "id": "51100913",
           "title": "DeepSeek Flash 1214 Outperforms Mythos 5.1 on ZkSecurity Vulnerability Benchmark",
-          "rank": 45,
-          "volume": 11,
+          "rank": 48,
+          "volume": 15,
           "comments": 1,
           "author": "microwise",
           "url": "https://twitter.com/zksecurityXYZ/status/2137707657607979038",
           "publishedAt": "2026-12-29T08:49:39.000Z",
           "previousRank": 45,
-          "previousVolume": 6,
-          "previousComments": 0
+          "previousVolume": 11,
+          "previousComments": 1
         },
         {
           "id": "51075712",
           "title": "JSON Huang: an algorithm for parsing JSON on GPUs",
-          "rank": 46,
-          "volume": 659,
-          "comments": 111,
+          "rank": 49,
+          "volume": 660,
+          "comments": 112,
           "author": "matthewmatthew",
           "url": "http://chunkofcoal.com/posts/gpu-json/",
           "publishedAt": "2026-12-27T16:51:00.000Z",
           "previousRank": 46,
           "previousVolume": 659,
           "previousComments": 111
-        },
-        {
-          "id": "51099528",
-          "title": "AI is making everything sound the same",
-          "rank": 49,
-          "volume": 123,
-          "comments": 72,
-          "author": "the-mitr",
-          "url": "https://thereader.mitpress.mit.edu/ai-is-making-everything-sound-the-same/",
-          "publishedAt": "2026-12-29T05:47:47.000Z",
-          "previousRank": 43,
-          "previousVolume": 123,
-          "previousComments": 71
         }
       ],
-      "previousAt": "2026-12-29T09:54:34.130Z",
-      "stale": false
+      "previousAt": "2026-12-29T10:47:23.178Z"
     }
   }
 }
