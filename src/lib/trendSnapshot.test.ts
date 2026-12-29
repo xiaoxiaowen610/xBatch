@@ -112,3 +112,42 @@ describe('两小时趋势采集', () => {
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('rising.json'), expect.objectContaining({ cache: 'no-store' }));
   });
 });
+
+it('过期的 200 快照会回源检查，读到新的 X 样本就停止', async () => {
+  const old = await collectTrends(undefined, outlets(), t0);
+  const current = await collectTrends(old, outlets(true), later(7));
+  const get = vi.fn().mockResolvedValueOnce(Response.json(old)).mockResolvedValueOnce(Response.json(current));
+  vi.stubGlobal('fetch', get);
+  const result = await loadTrendSnapshot(later(7));
+  expect(result.candidates.find(item => item.title === 'Codex')?.fetchedAt).toBe(later(7).toISOString());
+  expect(result.warning).toBeUndefined();
+  expect(get).toHaveBeenCalledTimes(2);
+});
+
+it('定时采样延迟时直接补读新鲜 X 样本，保留有效 HN 数据，不推算增长', async () => {
+  const snapshot = await collectTrends(undefined, outlets(), t0);
+  snapshot.feeds.HN!.sampledAt = later(6).toISOString();
+  const get = vi.fn(async (url: string) => Response.json(url.includes('techtwitter.com') ? {
+    source: 'tracked_graph', dataThrough: later(6).toISOString(), rows: [xEntry('Baseball', 12), xEntry('Codex', 7)],
+  } : snapshot));
+  vi.stubGlobal('fetch', get);
+  const result = await loadTrendSnapshot(later(7));
+  expect(result.candidates.map(item => item.source).sort()).toEqual(['HN', 'X']);
+  expect(result.candidates.find(item => item.source === 'X')).toMatchObject({ title: 'Codex', velocityLabel: '首采 #2' });
+  expect(result.note).toContain('X 补采');
+  expect(get).toHaveBeenLastCalledWith(expect.stringContaining('techtwitter.com'), expect.objectContaining({ credentials: 'omit' }));
+});
+
+it('过期、缺时间或跨域失败的补采都不会伪造实时信号', async () => {
+  const old = await collectTrends(undefined, outlets(), t0);
+  for (const timestamp of [undefined, t0.toISOString(), 'blocked']) {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (!url.includes('techtwitter.com')) return Response.json(old);
+      if (timestamp === 'blocked') throw new TypeError('CORS');
+      return Response.json({ source: 'tracked_graph', dataThrough: timestamp, rows: [xEntry('Codex', 5)] });
+    }));
+    const result = await loadTrendSnapshot(later(7));
+    expect(result.candidates).toHaveLength(0);
+    expect(result.warning).toContain('X 已过期（上次采样');
+  }
+});

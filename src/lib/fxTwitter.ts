@@ -1,3 +1,4 @@
+import { publicGet } from './publicGet.ts';
 import type { Material, XPost, XPostSample } from '../types';
 
 const MAX_SAMPLES = 100;
@@ -88,6 +89,8 @@ export function validXPost(post: XPost, url: string) {
 }
 
 function readError(code: number) {
+  if (code === 408 || code === 504) return new Error('FxTwitter 读取超时，请重试或打开原帖。');
+  if (code >= 500 && code < 600) return new Error('FxTwitter 服务暂时不可用（HTTP ' + code + '），请稍后重试或打开原帖。');
   if (code === 429) return new Error('FxTwitter 请求过多，请稍后重试或手动粘贴摘录。');
   if ([401, 403, 404].includes(code)) return new Error('无法读取这条 X 推文，可能已删除或限制访问。可手动粘贴摘录。');
   return new Error('FxTwitter 暂时无法读取原帖，请稍后重试或手动粘贴摘录。');
@@ -96,17 +99,24 @@ function readError(code: number) {
 export async function fetchXPost(id: string, previous?: XPost, stop?: AbortSignal): Promise<NonNullable<Material['article']>> {
   if (!POST_ID.test(id)) throw new Error('无效的 X 推文 ID。');
   // Send only the numeric ID. Never forward the pasted URL, query, cookies or notes.
+  stop?.throwIfAborted();
   const controller = new AbortController();
   const abort = () => controller.abort();
   stop?.addEventListener('abort', abort, { once: true });
   const timer = setTimeout(abort, 18_000);
   let data: Record<string, unknown>;
   try {
-    const response = await fetch('https://api.fxtwitter.com/2/status/' + id, {
+    const response = await publicGet('https://api.fxtwitter.com/2/status/' + id, {
       signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'error',
-    }).catch(() => { throw readError(0); });
+    }, { retryNetwork: true });
     if (!response.ok) throw readError(response.status);
-    data = record(await response.json().catch(() => null));
+    data = record(await response.json());
+  } catch (error) {
+    if (stop?.aborted) throw error;
+    if (controller.signal.aborted) throw readError(408);
+    if (error instanceof TypeError) throw new Error('无法连接 FxTwitter，请检查网络后重试，或打开原帖。');
+    if (error instanceof SyntaxError) throw new Error('FxTwitter 没有返回可读的推文数据，请稍后重试。');
+    throw error;
   } finally {
     clearTimeout(timer);
     stop?.removeEventListener('abort', abort);

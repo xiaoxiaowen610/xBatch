@@ -3,6 +3,8 @@ import { AlertCircle, ArrowLeft, Compass } from 'lucide-react';
 import { AiDraftModal } from './components/AiDraftModal';
 import { ArticleModal } from './components/ArticleModal';
 import { importShortPosts } from './lib/db';
+import { readingTarget } from './lib/article';
+import { xPostId } from './lib/fxTwitter';
 import type { AiDraftContext } from './lib/aiDrafts';
 import { AccountModal } from './components/AccountModal';
 import { ConflictModal } from './components/ConflictModal';
@@ -27,7 +29,7 @@ import { EntryConflict } from './components/EntryConflict';
 import { draftTitle, newDraft, fullText, plainText } from './lib/drafts';
 import { findDuplicateMaterial, isBenefitExpired, normalizeMaterialUrl } from './lib/materials';
 import { formatResearchArchiveSummary } from './lib/topicResearch';
-import { DiscoverPage } from './pages/DiscoverPage';
+import { DiscoverPage, type ArticleSequence } from './pages/DiscoverPage';
 import { EditorPage } from './pages/EditorPage';
 import { IdeasPage } from './pages/IdeasPage';
 import { QueuePage } from './pages/QueuePage';
@@ -80,7 +82,9 @@ function candidateToMergeItem(candidate: DiscoverCandidate, saved?: Material): M
     benefit: saved?.benefit || candidate.benefit,
     xResearch: saved?.xResearch,
     article: saved?.article,
-    relatedSources: saved?.article?.xPost ? saved.relatedSources : candidate.relatedSources || saved?.relatedSources,
+    relatedSources: saved?.article?.xPost || (saved?.relatedSources?.some(s => xPostId(s.url))
+        && !candidate.relatedSources?.some(s => xPostId(s.url)))
+      ? saved.relatedSources : candidate.relatedSources || saved?.relatedSources,
   };
 }
 
@@ -114,7 +118,7 @@ export default function App() {
   const [manualCopy, setManualCopy] = useState('');
   const [publishing, setPublishing] = useState<{ draft: Draft; intentId: string; initialHold: PublishHold | null } | null>(null);
   const [captureState, setCaptureState] = useState<{ mode: 'capture' | 'import'; material?: Material | null; topicTitle?: string } | null>(null);
-  const [note, setNote] = useState<DiscoverCandidate | null>(null);
+  const [note, setNote] = useState<{ candidate: DiscoverCandidate; postUrl?: string } | null>(null);
   const [activeTopicId, setActiveTopicId] = useState<string | null>(null);
   const [longformTopic, setLongformTopic] = useState<Topic | null>(null);
   const [creatingTopic, setCreatingTopic] = useState(false);
@@ -125,8 +129,20 @@ export default function App() {
     item: MergeableSourceItem;
     preview?: boolean;
     candidate?: DiscoverCandidate;
+    sequence?: ArticleSequence;
   } | null>(null);
   const articleSource = reading?.item;
+  const sequence = reading?.sequence;
+  const articleIndex = sequence?.items.findIndex(item => item.id === reading?.candidate?.id) ?? -1;
+  const materialFor = (candidate: DiscoverCandidate) =>
+    workspace.materials.find(m => m.discoverId === candidate.id && !m.deletedAt)
+    || findDuplicateMaterial(workspace.materials, candidate.url);
+  const stepArticle = (direction: -1 | 1) => {
+    const candidate = sequence?.items[articleIndex + direction];
+    if (articleIndex < 0 || !sequence || !candidate) return;
+    sequence.visit(candidate);
+    setReading({ item: candidateToMergeItem(candidate, materialFor(candidate)), preview: true, candidate, sequence });
+  };
   const [aiContext, setAiContext] = useState<(AiDraftContext & { personalAddition?: string }) | null>(null);
   const [mergeItems, setMergeItems] = useState<MergeableSourceItem[] | null>(null);
   const [topicResearchState, setTopicResearchState] = useState<{
@@ -309,18 +325,40 @@ export default function App() {
     return publication;
   }, [workspace.confirmPublication, workspace.materials, workspace.assets, plan.timeZone, navigate, showToast]);
 
-  const savePoint = async (candidate: DiscoverCandidate, text: string) => {
-    const saved = workspace.materials.find(m => m.discoverId === candidate.id && !m.deletedAt)
-      || findDuplicateMaterial(workspace.materials, candidate.url);
-    const target = saved || materialFrom(candidate);
-    const prepend = (body: string) => ['我的观点：' + text, body].filter(Boolean).join('\n\n');
-    const result = await workspace.saveMaterial({ ...target, body: prepend(target.body) });
-    if (result.duplicated) {
-      const current = result.material;
-      const retry = await workspace.saveMaterial({ ...current, body: prepend(current.body) });
-      if (retry.duplicated) throw new Error('保存冲突');
+  const savePoint = async (text: string, draft: boolean) => {
+    if (!note) return;
+    const { candidate } = note;
+    const postUrl = note.postUrl && xPostId(note.postUrl) ? note.postUrl : undefined;
+    const target = materialFor(candidate) || materialFrom(candidate);
+    const line = '我的观点：' + text;
+    const withPoint = (item: Material | ReturnType<typeof materialFrom>) => {
+      // An earlier attempt can have saved the note before drafting failed.
+      const body = item.body === line || item.body.startsWith(line + '\n\n')
+        ? item.body : [line, item.body].filter(Boolean).join('\n\n');
+      if (postUrl && !xPostId(item.url)) {
+        const sample = { source: 'X', author: candidate.author, title: '阅读的原帖', url: postUrl };
+        return { ...item, body, relatedSources: [sample, ...(item.relatedSources || []).filter(s => xPostId(s.url) !== xPostId(postUrl))] };
+      }
+      return { ...item, body };
+    };
+    let result = await workspace.saveMaterial(withPoint(target));
+    if (result.duplicated) result = await workspace.saveMaterial(withPoint(result.material));
+    if (result.duplicated) throw new Error('观点未保存，请重新打开素材后再试。');
+    if (!draft) {
+      showToast('观点和原文链接已存入灵感');
+      return;
     }
-    showToast('观点和原文已存入灵感');
+    const material = result.material;
+    const link = readingTarget(material.url, material);
+    const url = postUrl || link?.href || (/^http:\/\//i.test(material.url) ? material.url : '');
+    try {
+      const created = await workspace.createDraftFromMaterials([material], { viewpoint: { text, url } });
+      setReading(null);
+      openDraftInEditor(created.id);
+      showToast('已用你的观点起稿，原文已关联');
+    } catch (reason) {
+      throw new Error('观点已保存。' + (reason instanceof Error ? reason.message : '起稿失败，请重试。'));
+    }
   };
 
   const handleCollectCandidate = useCallback(async (candidate: DiscoverCandidate) => {
@@ -483,9 +521,9 @@ export default function App() {
             mutedIds={workspace.mutedDiscoverIds}
             onToggleMute={workspace.toggleMuteDiscover}
             onCollectCandidate={handleCollectCandidate}
-            onNote={candidate => setNote(candidate)}
-            onExtractArticle={(candidate, saved, preview) => setReading({
-              item: candidateToMergeItem(candidate, saved), preview, candidate,
+            onNote={candidate => setNote({ candidate })}
+            onExtractArticle={(candidate, saved, preview, sequence) => setReading({
+              item: candidateToMergeItem(candidate, saved), preview, candidate, sequence,
             })}
             onOpenXResearch={(candidate, saved) =>
               setXResearchTarget({
@@ -696,7 +734,7 @@ export default function App() {
       />
     )}
     {publishing && <PublishModal draft={publishing.draft} assets={workspace.assets} intentId={publishing.intentId} initialHold={publishing.initialHold} onClose={() => setPublishing(null)} onHold={holdPublication} onConfirm={confirmPublication} />}
-    {note && <CaptureNote key={owner + note.id} candidate={note} owner={owner} onSave={value => savePoint(note, value)} onClose={() => setNote(null)} />}
+    {note && <CaptureNote key={owner + note.candidate.id} candidate={note.candidate} owner={owner} onSave={savePoint} onClose={() => setNote(null)} />}
     {captureState && (
       <QuickCaptureModal
         key={owner + (captureState.material?.id || captureState.mode)}
@@ -852,10 +890,13 @@ export default function App() {
     )}
     {articleSource && (
       <ArticleModal
-        key={articleSource.key}
+        key={reading.candidate?.id || articleSource.key}
         source={articleSource}
+        previews={sequence?.previews}
+        navigation={sequence && articleIndex >= 0 && sequence.items.length > 1
+          ? { index: articleIndex, count: sequence.items.length, onStep: stepArticle } : undefined}
         preview={reading.preview}
-        onNote={reading.candidate ? () => setNote(reading.candidate ?? null) : undefined}
+        onNote={reading.candidate ? postUrl => setNote({ candidate: reading.candidate!, postUrl }) : undefined}
         onClose={() => setReading(null)}
         onSave={async article => {
           const { key: _key, existingMaterialId, ...item } = articleSource;

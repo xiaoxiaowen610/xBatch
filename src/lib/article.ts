@@ -1,3 +1,4 @@
+import { publicGet } from './publicGet';
 import type { Material } from '../types';
 import { fetchXPost, resolveXPostId, X_HOST, xPostId } from './fxTwitter';
 
@@ -140,7 +141,7 @@ async function publicText(response: Response) {
 }
 
 function fetchPublic(url: string, accept: string, signal: AbortSignal) {
-  return fetch(url, {
+  return publicGet(url, {
     mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
     headers: { Accept: accept }, signal,
   });
@@ -189,6 +190,7 @@ export async function readPublicPage(raw: string, stop?: AbortSignal): Promise<A
     const github = githubRepo(base);
     if (github) return await githubArticle(base, github, controller.signal);
     const response = await fetchPublic(base.href, 'text/html, application/xhtml+xml, text/markdown, text/plain', controller.signal);
+    if (response.status === 429) throw new Error('原站限制了读取频率，请稍后重试或打开原文。');
     if (!response.ok) throw new Error('原站返回 HTTP ' + response.status + '，可打开原文后粘贴摘录。');
     const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
     if (!type || !['text/html', 'application/xhtml+xml', 'text/plain', 'text/markdown'].includes(type)) {

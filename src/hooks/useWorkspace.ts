@@ -835,7 +835,7 @@ export function useWorkspace() {
 
   const createDraftFromMaterials = useCallback(async (
     items: Material[],
-    options: { topicTitle?: string; personalAddition?: string; kind?: Draft['kind'] } = {},
+    options: { topicTitle?: string; personalAddition?: string; kind?: Draft['kind']; viewpoint?: { text: string; url: string } } = {},
   ) => {
     if (!items.length) throw new Error('请先选择至少一条素材');
     if (items.some((item) => isBenefitExpired(item))) {

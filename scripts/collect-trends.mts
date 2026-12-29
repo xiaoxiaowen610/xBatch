@@ -1,53 +1,28 @@
 // Node 24, no npm install or credentials required. Only the named JSON file is read/written.
 import { readFile, rename, writeFile } from 'node:fs/promises';
-import { isCreatorTopic } from '../src/lib/recommendationProfile.ts';
+import { clean, count, key, relevant, parseTechTwitter, X_URL } from '../src/lib/trendSource.ts';
+import { publicGet } from '../src/lib/publicGet.ts';
 import type { TrendFeed, TrendRow, TrendSnapshot, TrendSource } from '../src/lib/trendSnapshot.ts';
 
-const X_URL = 'https://www.techtwitter.com/api/trends/now?window=24h&limit=50&sort=volume';
 const BSKY_URL = 'https://public.api.bsky.app/xrpc/app.bsky.unspecced.getTrendingTopics?limit=25';
 const HN = 'https://hacker-news.firebaseio.com/v0';
-const TOPICS = /\b(?:ai|artificial intelligence|machine learning|deep learning|genai|llms?|gpt\d*|chatgpt|openai|xai|anthropic|claude|codex|gemini|grok|deepseek|qwen|llama|mistral|perplexity|ollama|hugging ?face|agentic|aiagents?|mcp|midjourney|sora|comfyui|cursor|copilot|vibe coding|open[ -]?source|github|coding|programming|developer tools?|javascript|typescript|reactjs|python|rustlang|node\.js|linux|postgres(?:ql)?|sqlite|docker|vercel|cloudflare|saas|gpus?|nvidia|chips?|semiconductors?|robotics|apple|microsoft|google|android|iphone|spacex|cybersecurity)\b|人工智能|大模型|智能体|开源|编程|芯片|机器人|深度学习/i;
-const clean = (value: unknown) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 240) : '';
-const relevant = (text: string) => TOPICS.test(text) || isCreatorTopic(text);
-const key = (title: string) => title.normalize('NFKC').toLowerCase().replace(/^#/, '');
-const count = (n: unknown): n is number => Number.isSafeInteger(n) && Number(n) >= 0;
 const HOUR = 3_600_000;
 
 async function json<T>(url: string, request: typeof fetch): Promise<T> {
-  const response = await request(url, {
+  const init = {
     headers: { Accept: 'application/json', 'User-Agent': 'xBatch/1.0 (+https://github.com/xiaoxiaowen610/xBatch)' },
-    redirect: 'error',
+    redirect: 'error' as const,
     signal: AbortSignal.timeout(8000),
-  });
+  };
+  // Retry the three feed indexes once, never fan out another 50 HN lookups.
+  const response = url.includes('/item/') ? await request(url, init)
+    : await publicGet(url, init, { request, retryNetwork: true });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json() as Promise<T>;
 }
 
-interface XResponse {
-  source: string;
-  dataThrough?: string;
-  coverage?: { flag: string };
-  rows: { entity?: { name?: string }; volume?: number; latest?: { xPostId?: string } }[];
-}
-
 async function xFeed(request: typeof fetch, now: string): Promise<TrendFeed> {
-  const data = await json<XResponse>(X_URL, request);
-  if (data?.source !== 'tracked_graph' || !Array.isArray(data.rows) || data.coverage?.flag === 'suppressed')
-    throw new Error('Invalid Tech Twitter response');
-  const sampledAt = data.dataThrough || now;
-  if (!Number.isFinite(Date.parse(sampledAt)) || Date.parse(sampledAt) > Date.parse(now) + 300_000
-    || Date.parse(now) - Date.parse(sampledAt) > 6 * HOUR) throw new Error('Outdated Tech Twitter sample');
-  const items: TrendRow[] = [];
-  data.rows.slice(0, 50).forEach((row, i) => {
-    const title = clean(row?.entity?.name);
-    if (!title || !count(row.volume) || !relevant(title)) return;
-    const post = row.latest?.xPostId;
-    items.push({ id: key(title), title, rank: i + 1, volume: row.volume,
-      postId: typeof post === 'string' && /^\d{1,20}$/.test(post) ? post : undefined });
-  });
-  if (data.rows.length && !data.rows.some(row => clean(row?.entity?.name) && count(row.volume)))
-    throw new Error('Missing X entities');
-  return { sampledAt, items };
+  return parseTechTwitter(await json(X_URL, request), now);
 }
 
 async function blueskyFeed(request: typeof fetch, sampledAt: string): Promise<TrendFeed> {
@@ -127,6 +102,9 @@ export async function collectTrends(previous?: TrendSnapshot, request = fetch, n
   const sources = { X: xFeed, Bluesky: blueskyFeed, HN: hnFeed };
   const keys = Object.keys(sources) as TrendSource[];
   const results = await Promise.allSettled(keys.map(source => sources[source](request, generatedAt)));
+  if (import.meta.main) results.forEach((result, index) => {
+    if (result.status === 'rejected') console.warn(keys[index], '采集失败', result.reason?.message || 'unknown');
+  });
   if (results.every(r => r.status === 'rejected')) throw new Error('All trend sources failed. Keeping the last snapshot.');
   results.forEach((result, index) => {
     const source = keys[index];

@@ -86,7 +86,7 @@ it('拒绝返回了其他 ID 的响应、受限推文、限流和无正文页面
     .mockResolvedValueOnce(Response.json({ code: 403 }))
     .mockResolvedValueOnce(new Response(null, { status: 429 }))
     .mockResolvedValueOnce(new Response('<html>retry</html>'))
-    .mockRejectedValueOnce(new TypeError('network error'));
+    .mockRejectedValue(new TypeError('network error'));
   vi.stubGlobal('fetch', get);
   await expect(fetchXPost('../bad')).rejects.toThrow('无效');
   await expect(fetchXPost(id)).rejects.toThrow('FxTwitter');
@@ -94,5 +94,29 @@ it('拒绝返回了其他 ID 的响应、受限推文、限流和无正文页面
   await expect(fetchXPost(id)).rejects.toThrow('请求过多');
   await expect(fetchXPost(id)).rejects.toThrow('FxTwitter');
   await expect(fetchXPost(id)).rejects.toThrow('FxTwitter');
-  expect(get).toHaveBeenCalledTimes(5);
+  expect(get).toHaveBeenCalledTimes(6);
+});
+
+it('FxTwitter 临时故障最多重试一次，限流提示优先，不产生重复采样', async () => {
+  const get = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ code: 200, status }))
+    .mockResolvedValueOnce(new Response(null, { status: 503, headers: { 'retry-after': '50' } }));
+  vi.stubGlobal('fetch', get);
+  expect((await fetchXPost(id)).xPost?.samples).toHaveLength(1);
+  expect(get).toHaveBeenCalledTimes(2);
+  await expect(fetchXPost(id)).rejects.toThrow('503');
+  expect(get).toHaveBeenCalledTimes(3);
+});
+
+it('切换原文或取消时终止尚未发出的重试', async () => {
+  const get = vi.fn(async () => new Response(null, { status: 502 }));
+  vi.stubGlobal('fetch', get);
+  const controller = new AbortController();
+  const read = fetchXPost(id, undefined, controller.signal);
+  await Promise.resolve();
+  controller.abort();
+  await expect(read).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(fetchXPost(id, undefined, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  expect(get).toHaveBeenCalledTimes(1);
 });

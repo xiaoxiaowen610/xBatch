@@ -1,8 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
-  ChevronLeft,
-  ChevronRight,
   MoreHorizontal,
   Bookmark,
   BookmarkCheck,
@@ -35,6 +33,7 @@ import './discoverReading.css';
 import { useVisibleImpressions } from '../hooks/useVisibleImpressions';
 import { DiscoverArt } from '../components/DiscoverArt';
 import { Modal } from '../components/Modal';
+import { ReadingSteps } from '../components/ReadingSteps';
 import { InterestSettings, RecommendationPanel } from '../components/RecommendationPanel';
 import { XLogo } from '../components/XLogo';
 import { SOURCE_DEFS, useDiscoveryFeeds } from '../hooks/useDiscoveryFeeds';
@@ -67,6 +66,12 @@ import {
 } from '../lib/subscription';
 import type { Draft, Material, Publication, TopicMaterial } from '../types';
 
+export interface ArticleSequence {
+  items: DiscoverCandidate[];
+  previews: Map<string, NonNullable<Material['article']>>;
+  visit: (item: DiscoverCandidate) => void;
+}
+
 interface DiscoverPageProps {
   discovery?: ReturnType<typeof useDiscoveryFeeds>;
   signedIn?: boolean;
@@ -79,7 +84,7 @@ interface DiscoverPageProps {
   onToggleMute: (candidateId: string) => Promise<boolean>;
   onCollectCandidate: (candidate: DiscoverCandidate) => Promise<Material>;
   onNote?: (candidate: DiscoverCandidate) => void;
-  onExtractArticle?: (candidate: DiscoverCandidate, saved?: Material, preview?: boolean) => void;
+  onExtractArticle?: (candidate: DiscoverCandidate, saved?: Material, preview?: boolean, sequence?: ArticleSequence) => void;
   onOpenXResearch: (candidate: DiscoverCandidate, saved?: Material) => void;
   onDraftCandidate: (candidate: DiscoverCandidate, saved?: Material) => Promise<void>;
   onOpenMerge: (candidates: DiscoverCandidate[]) => void;
@@ -164,7 +169,10 @@ export function DiscoverPage({
   } | null>(null);
   const rankBody = useRef<HTMLDivElement>(null);
   const rankScroll = useRef(0);
-  const touch = useRef<{ x: number; y: number } | null>(null);
+  const detailBody = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (detailBody.current) detailBody.current.scrollTop = 0;
+  }, [detailCandidate?.id]);
 
   useEffect(() => {
     if (!loaded || hydratedUnreadRef.current) return;
@@ -394,18 +402,36 @@ export function DiscoverPage({
 
   const rankedItems = isPersonal ? forYouResult.top : hotRanks.flatMap(entry =>
     rankPool.find(item => item.id === entry.candidateId) ?? []);
-  const openDetail = (item: DiscoverCandidate, fromBoard = false) => {
+  const openDetail = (item: DiscoverCandidate, origin: 'stream' | 'mobileRank' | 'desktopRank' = 'stream') => {
     lockBatch();
+    const fromBoard = origin === 'mobileRank';
     if (fromBoard) {
       rankScroll.current = rankBody.current?.scrollTop || 0;
       setRankModalOpen(false);
       if (!reading?.fromBoard) setReading({ items: rankedItems, fromBoard, ranks: hotRanks });
     } else {
-      setReading({ items: sections.flatMap(group => group.items), fromBoard });
+      setReading({ items: origin === 'desktopRank' ? rankedItems : sections.flatMap(group => group.items), fromBoard });
     }
     visit(item);
     setDetailCandidate(item);
   };
+  const previewArticle = (item: DiscoverCandidate, saved?: Material, fromDetail = false) => {
+    // Keep the visible order fixed while reading, including when a visit
+    // removes an item from the unread filter or a note changes its rank.
+    const items = fromDetail && reading ? reading.items : sections.flatMap(group => group.items);
+    if (!fromDetail) {
+      lockBatch();
+      visit(item);
+    }
+    onExtractArticle?.(item, saved, true, {
+      items, previews: new Map(),
+      visit: next => {
+        visit(next);
+        if (fromDetail) setDetailCandidate(next);
+      },
+    });
+  };
+
   const currentIndex = reading?.items.findIndex(item => item.id === detailCandidate?.id) ?? -1;
   const step = (direction: number) => {
     const item = reading?.items[currentIndex + direction];
@@ -459,7 +485,13 @@ export function DiscoverPage({
         {isTrendBoard && (
           <div className="rank-sample-note muted tiny" aria-live="polite">
             {trendState.lastFetchedAt && <span>{trendState.note} · {new Date(trendState.lastFetchedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })} 更新</span>}
-            {trendState.lastError && <div className="field-error">{trendState.lastError}</div>}
+            {trendState.lastError && <div className="between wrap-row">
+              <span className="field-error">{trendState.lastError}</span>
+              <button className="text-button" disabled={!!updatingSource}
+                onClick={() => { setReading(null); void refresh('trend_snapshot'); }}>
+                <RefreshCw size={14} />{updatingSource ? '更新中' : '重试上升榜'}
+              </button>
+            </div>}
           </div>
         )}
         <div className="discover-rank-list">
@@ -469,7 +501,7 @@ export function DiscoverPage({
           </p>}
           {isPersonal && personalRows.map((item, index) => (
             <button type="button" key={item.id} className="personal-rank-row" onClick={() => {
-              openDetail(item, mobile);
+              openDetail(item, mobile ? 'mobileRank' : 'desktopRank');
             }}>
               <em className={index < 3 ? `rank-top-${index + 1}` : ''}>{index + 1}</em>
               <span className="personal-rank-copy">
@@ -489,7 +521,7 @@ export function DiscoverPage({
               type="button"
               onClick={() => {
                 const found = (snapshot?.items ?? rankPool).find((item) => item.id === entry.candidateId);
-                if (found) openDetail(found, mobile);
+                if (found) openDetail(found, mobile ? 'mobileRank' : 'desktopRank');
               }}
             >
               <em className={entry.rank <= 3 ? `rank-top-${entry.rank}` : ''}>{entry.rank}</em>
@@ -938,11 +970,7 @@ export function DiscoverPage({
                         {saved ? '已收藏' : '收藏'}
                       </button>
                       {onExtractArticle ? (
-                        <button type="button" className="row discover-ext-link" onClick={() => {
-                          lockBatch();
-                          visit(candidate);
-                          onExtractArticle(candidate, saved, true);
-                        }}>原文 <BookOpen size={13} /></button>
+                        <button type="button" className="row discover-ext-link" onClick={() => previewArticle(candidate, saved)}>原文 <BookOpen size={13} /></button>
                       ) : (
                         <a href={candidate.url} onClick={() => visit(candidate)} target="_blank"
                           rel="noopener noreferrer" className="row discover-ext-link">原文 <ExternalLink size={13} /></a>
@@ -1046,17 +1074,9 @@ export function DiscoverPage({
         const saved = findSavedMaterial(detailCandidate);
         const isBenefit = detailCandidate.category === 'benefit' || Boolean(detailCandidate.benefit);
         return (
-          <Modal key={detailCandidate.id} title="选题线索详情" onClose={closeReading} wide footer={
+          <Modal title="选题线索详情" bodyRef={detailBody} onStep={step} onClose={closeReading} wide footer={
             <div className="reading-footer">
-              {reading && reading.items.length > 1 && currentIndex >= 0 && (
-                <div className="reading-steps">
-                  <button type="button" className="icon-button" aria-label="上一篇" disabled={currentIndex === 0}
-                    onClick={() => step(-1)}><ChevronLeft size={18} /></button>
-                  <span aria-live="polite">{currentIndex + 1}/{reading.items.length}</span>
-                  <button type="button" className="icon-button" aria-label="下一篇" disabled={currentIndex === reading.items.length - 1}
-                    onClick={() => step(1)}><ChevronRight size={18} /></button>
-                </div>
-              )}
+              {reading && <ReadingSteps index={currentIndex} count={reading.items.length} onStep={step} />}
               <div className="reading-actions">
                 <button type="button" className="button" aria-label={saved ? '编辑已收藏素材' : '收藏到灵感'}
                   onClick={() => saved ? onOpenMaterial(saved) : void onCollectCandidate(detailCandidate).catch(() => onToast('收藏失败，请重试'))}>
@@ -1071,19 +1091,7 @@ export function DiscoverPage({
               </div>
             </div>
           }>
-            <div className="discover-detail-modal"
-              onTouchCancel={() => { touch.current = null; }}
-              onTouchStart={e => {
-                const point = e.touches[0];
-                touch.current = e.touches.length === 1 ? { x: point.clientX, y: point.clientY } : null;
-              }}
-              onTouchEnd={e => {
-                if (!touch.current || !e.changedTouches.length) return;
-                const dx = e.changedTouches[0].clientX - touch.current.x;
-                const dy = e.changedTouches[0].clientY - touch.current.y;
-                touch.current = null;
-                if (Math.abs(dx) > 66 && Math.abs(dx) > Math.abs(dy) * 2) step(dx < 0 ? 1 : -1);
-              }}>
+            <div className="discover-detail-modal" key={detailCandidate.id}>
               <div className="row wrap-row">
                 <span className={`tag ${isBenefit ? 'tag-warn' : 'tag-blue'}`}>{classifyCandidate(detailCandidate).category || '其他'}</span>
                 <span className="muted small">
@@ -1095,7 +1103,7 @@ export function DiscoverPage({
               <div className="row reader-entries">
                 {onExtractArticle ? <>
                   <button type="button" className="button button-small button-soft-blue"
-                    onClick={() => onExtractArticle(detailCandidate, saved, true)}>
+                    onClick={() => previewArticle(detailCandidate, saved, true)}>
                     <BookOpen size={15} />查看原文
                   </button>
                   <button type="button" className="button button-small" onClick={() => onExtractArticle(detailCandidate, saved)}>

@@ -106,8 +106,9 @@ describe('本机保存、离线与恢复', () => {
     const connection = await renderWorkspace(account, false);
     const draft = makeDraft({ body: '地铁里的修改' });
     await save(draft);
-    await flushTimers();
-    expect(workspace.outbox.some((item) => item.entity === 'draft' && item.draft.body === '地铁里的修改')).toBe(true);
+    // The 900 ms debounce starts a file write, it does not finish the write.
+    await waitFor(() => expect(workspace.outbox.some((item) =>
+      item.entity === 'draft' && item.draft.body === '地铁里的修改')).toBe(true), { timeout: 3000 });
     expect(cloud.pushOperation).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -123,13 +124,12 @@ describe('本机保存、离线与恢复', () => {
 
   it('同步进行中的新稿件也会在本轮结束后继续提交', async () => {
     await renderWorkspace(account);
-       const first = makeDraft({ title: '第一条' });
+    const first = makeDraft({ title: '第一条' });
     const second = makeDraft({ title: '同步期间新增的第二条' });
     const response = deferred<ReturnType<typeof acceptOperation>>();
     cloud.pushOperation.mockImplementationOnce(() => response.promise);
     await save(first);
-    await flushTimers();
-    expect(cloud.pushOperation).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(cloud.pushOperation).toHaveBeenCalledTimes(1), { timeout: 3000 });
 
     await save(second);
     await flushTimers();
@@ -365,7 +365,7 @@ describe('审查复现的跨设备与数据安全回归', () => {
     expect(assetUploads).toHaveLength(1);
     expect(assetUploads[0][1].entity === 'asset' && assetUploads[0][1].asset.id).toBe(asset.id);
     expect((await loadWorkspace()).assets[0].synced).toBe(true);
-    expect(workspace.saveState).toBe('synced');
+    await waitFor(() => expect(workspace.saveState).toBe('synced'));
   });
 
   it('登录后离线连续两次修改同一稿件，恢复联网按基线 0、1 依次提交不产生自身冲突', async () => {

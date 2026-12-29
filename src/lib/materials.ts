@@ -148,7 +148,7 @@ export function stripGenericAngleLines(text: string): string {
 
 export function buildDraftFromMaterials(
   items: Material[],
-  options: { topicTitle?: string; personalAddition?: string; now?: Date } = {},
+  options: { topicTitle?: string; personalAddition?: string; now?: Date; viewpoint?: { text: string; url: string } } = {},
 ): { title: string; body: string; topic: string; assetIds: string[] } {
   const now = options.now ?? new Date();
   const primary = items[0];
@@ -156,8 +156,13 @@ export function buildDraftFromMaterials(
   const title = options.topicTitle?.trim() || (multiple ? '' : '');
   const topic = options.topicTitle?.trim() || primary?.topicTag || '';
 
+  // A quick draft uses the new observation only. The original summary and
+  // earlier notes stay in the linked material, outside the post to be shared.
+  const point = !multiple && primary ? options.viewpoint : undefined;
   const blocks: string[] = [];
-  if (multiple) {
+  if (point) {
+    blocks.push(point.text);
+  } else if (multiple) {
     items.forEach((item, index) => {
       const cleanedBody = stripGenericAngleLines(item.body);
       const lines = [`${index + 1}. ${item.title}`];
@@ -193,15 +198,17 @@ export function buildDraftFromMaterials(
     }
   }
 
+  if (point?.url && !point.text.includes(point.url)) blocks.push(point.url);
   const sources = new Set<string>();
   for (const item of items) {
-    if (item.url) {
+    if (!point && item.url) {
       const attribution = item.author || item.source;
       sources.add(attribution ? `${attribution} ${item.url}` : item.url);
     }
     if (item.benefit?.officialUrl && normalizeMaterialUrl(item.benefit.officialUrl) !== item.normalizedUrl) {
       sources.add(`官方条款 ${item.benefit.officialUrl}`);
     }
+    if (point) continue;
     for (const refUrl of item.xResearch?.postUrls || []) {
       sources.add(`X 讨论 ${refUrl}`);
     }

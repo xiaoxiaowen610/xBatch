@@ -5,7 +5,9 @@
 .capture-more summary { padding: 13px 0 6px; color: #596579; }
 .capture-more[open] summary { margin-bottom: 10px; }
 .capture-more .capture-form { min-width: 0; }
-.note-origin { font-size: 14px; font-weight: 600; line-height: 1.5; }
+.note-origin { font-size: 14px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.note-actions { display: grid; grid-template-columns: 1fr 1.25fr; gap: 10px; }
+.note-actions .button { min-height: 44px; padding-inline: 8px; }
 .paste-action { font-size: 13px; }
 .write-now { margin-right: auto; }
 .modal-foot .form-error { margin: 0 0 8px; }
@@ -150,6 +152,11 @@
   .editor-bottom .post-link svg { display: none; }
 }
 
+.modal-head .reading-steps { margin-left: auto; margin-right: 12px; gap: 3px; }
+.modal-head .reading-steps .icon-button { width: 40px; height: 40px; flex-basis: 40px; margin: 0; color: var(--blue-dark); }
+.modal-head .reading-steps .icon-button:disabled { color: var(--muted); opacity: .38; }
+.modal-head .reading-steps span { min-width: 4ch; text-align: center; }
+.modal-head:has(.reading-steps) h2 { font-size: 16px; }
 .reader-entries .button { min-height: 38px; }
 .reader-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
 .reader-actions .origin-link { margin-right: auto; min-height: 40px; }

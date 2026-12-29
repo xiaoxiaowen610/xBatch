@@ -8,13 +8,16 @@ import { X_METRICS, xMetricKeys, xPostId } from '../lib/fxTwitter';
 import type { Material, XPost } from '../types';
 import type { MergeableSourceItem } from './MergeResearchModal';
 import { Modal } from './Modal';
+import { ReadingSteps, type ReadingNavigation } from './ReadingSteps';
 
 type Article = NonNullable<Material['article']>;
 
 interface Props {
   source: MergeableSourceItem;
   preview?: boolean;
-  onNote?: () => void;
+  navigation?: ReadingNavigation;
+  previews?: Map<string, Article>;
+  onNote?: (postUrl?: string) => void;
   onSave: (article: Article) => Promise<Material>;
   onWrite: (material?: Material) => void;
   onClose: () => void;
@@ -67,7 +70,7 @@ function PostDetails({ post, sample }: { post: XPost; sample: boolean }) {
   </section>;
 }
 
-export function ArticleModal({ source, preview = false, onNote, onSave, onWrite, onClose }: Props) {
+export function ArticleModal({ source, preview = false, navigation, previews, onNote, onSave, onWrite, onClose }: Props) {
   const [reading, setReading] = useState(preview);
   const [postLink, setPostLink] = useState('');
   const target = readingTarget(source.url, source);
@@ -76,11 +79,15 @@ export function ArticleModal({ source, preview = false, onNote, onSave, onWrite,
   const canFrame = target?.kind === 'web' && target.url.origin !== window.location.origin;
   const showFrame = reading && canFrame;
   const bodyRef = useRef<HTMLDivElement>(null);
-  const [article, setArticle] = useState<Article>(source.article || {
+  // A short-lived cache is owned by this reading session, never by the
+  // material inbox. Going back must not save previews or overwrite edits.
+  const cacheKey = source.discoverId || source.key;
+  const cached = preview && !source.article ? previews?.get(cacheKey) : undefined;
+  const [article, setArticle] = useState<Article>(source.article || cached || {
     title: source.title, markdown: '', url: source.url, fetchedAt: '',
   });
   const [saved, setSaved] = useState<Material>();
-  const [changed, setChanged] = useState(false);
+  const [changed, setChanged] = useState(!!cached);
   const [busy, setBusy] = useState<'fetch' | 'save' | null>(null);
   const [error, setError] = useState('');
   const started = useRef(false);
@@ -121,6 +128,10 @@ export function ArticleModal({ source, preview = false, onNote, onSave, onWrite,
         if (!article.xPost || result.xPost?.id !== article.xPost.id) throw new Error('原帖不一致，互动数据未更新。');
         next = { ...article, xPost: { ...article.xPost, samples: result.xPost.samples } };
       }
+      if (previews && reading && !first && !metricsOnly) {
+        previews.set(cacheKey, next);
+        if (previews.size > 5) previews.delete(previews.keys().next().value!);
+      }
       setArticle(next);
       setChanged(true);
       if (first || metricsOnly) await store(next);
@@ -134,11 +145,15 @@ export function ArticleModal({ source, preview = false, onNote, onSave, onWrite,
 
   useEffect(() => {
     active.current = true;
-    if (!source.article && !showFrame && target && !needsPost && !started.current) {
+    if (!source.article && !cached && !showFrame && target && !needsPost && !started.current) {
       started.current = true;
       void read(!preview);
     }
-    return () => { active.current = false; };
+    return () => {
+      active.current = false;
+      // StrictMode replays this effect synchronously. Cancel only on real unmount.
+      queueMicrotask(() => { if (!active.current) request.current?.abort(); });
+    };
   }, []);
 
   const persisted = saved?.article || source.article;
@@ -149,6 +164,14 @@ export function ArticleModal({ source, preview = false, onNote, onSave, onWrite,
     {showPostInput ? '打开 X 话题' : '打开原文'} <ExternalLink size={14} />
   </a>;
   const saving = busy === 'save';
+  const step = (direction: -1 | 1) => {
+    if (!navigation || saving) return;
+    const index = navigation.index + direction;
+    if (index < 0 || index >= navigation.count) return;
+    active.current = false;
+    request.current?.abort();
+    navigation.onStep(direction);
+  };
   const close = () => {
     if (saving) return;
     active.current = false;
@@ -194,10 +217,12 @@ export function ArticleModal({ source, preview = false, onNote, onSave, onWrite,
   const detail = post && <PostDetails post={post} sample={!xPostId(source.url)} />;
 
   if (reading) return <Modal title={isX ? 'X 原帖' : githubLabel || '原文阅读'}
+    headerActions={navigation && <ReadingSteps {...navigation} onStep={step} disabled={saving} />}
+    onStep={navigation && !saving ? step : undefined}
     onClose={close} wide bodyRef={bodyRef} footer={
       <div className="reader-actions">
         {external}
-        {onNote && <button className="text-button" type="button" onClick={onNote} disabled={saving}>记观点</button>}
+        {onNote && <button className="text-button" type="button" onClick={() => onNote(post ? article.url : undefined)} disabled={saving}>记观点</button>}
         {showFrame || !article.markdown
           ? <button type="button" className="button button-primary" disabled={!!busy}
               onClick={toEditor}>{persisted ? '查看正文' : showFrame ? '提取正文' : '手贴摘录'}</button>
@@ -240,7 +265,7 @@ export function ArticleModal({ source, preview = false, onNote, onSave, onWrite,
       <div className="between wrap-row">
         <strong style={{ overflowWrap: 'anywhere' }}>{article.title}</strong>
         {external}
-        {canFrame && <button className="text-button" disabled={!!busy} onClick={() => setReading(true)}>站内查看</button>}
+        {canFrame && <button className="text-button" disabled={!!busy || changed} onClick={() => setReading(true)}>站内查看</button>}
       </div>
       {entry}
       {detail}

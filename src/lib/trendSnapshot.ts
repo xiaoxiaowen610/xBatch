@@ -1,3 +1,4 @@
+import { parseTechTwitter, X_URL } from './trendSource';
 import type { DiscoverCandidate } from './discover';
 import { normalizeMaterialUrl } from './materials';
 import { dateMeta, inferTopic, safeHttpUrl } from './risingFeeds';
@@ -109,18 +110,29 @@ function toCandidate(source: TrendSource, feed: TrendFeed, row: TrendRow, now: D
   };
 }
 
-export function parseTrendSnapshot(snapshot: TrendSnapshot, now = new Date()) {
+function usable(feed: TrendFeed | undefined, now: Date): feed is TrendFeed {
+  const age = now.getTime() - Date.parse(feed?.sampledAt ?? '');
+  return !!feed && Array.isArray(feed.items) && age >= -300_000 && age <= 6 * HOUR;
+}
+
+function validateSnapshot(snapshot: TrendSnapshot) {
   if (snapshot?.version !== 1 || !snapshot.feeds || !Number.isFinite(Date.parse(snapshot.generatedAt))) {
     throw new Error('上升榜数据格式异常');
   }
+  return snapshot;
+}
+
+export function parseTrendSnapshot(snapshot: TrendSnapshot, now = new Date()) {
+  validateSnapshot(snapshot);
   const candidates: DiscoverCandidate[] = [];
   const report: string[] = [];
   const warnings: string[] = [];
   for (const source of SOURCES) {
     const feed = snapshot.feeds[source];
-    const age = now.getTime() - Date.parse(feed?.sampledAt ?? '');
-    if (!feed || !Array.isArray(feed.items) || !Number.isFinite(age) || age < -300_000 || age > 6 * HOUR) {
-      warnings.push(source + (feed ? ' 已过期' : ' 暂不可用'));
+    if (!usable(feed, now)) {
+      const sampled = snapshot.feeds[source]?.sampledAt;
+      const valid = sampled && Number.isFinite(Date.parse(sampled));
+      warnings.push(source + (valid ? ' 已过期（上次采样 ' + time(sampled) + '）' : ' 暂不可用'));
       continue;
     }
     if (feed.stale || feed.partial) warnings.push(source + (feed.stale ? ' 沿用上次采样' : ' 部分缺失'));
@@ -137,18 +149,43 @@ export function parseTrendSnapshot(snapshot: TrendSnapshot, now = new Date()) {
 
 export async function loadTrendSnapshot(now: Date) {
   const customUrl = import.meta.env.VITE_TRENDS_URL;
-  const url = customUrl || 'https://raw.githubusercontent.com/xiaoxiaowen610/xBatch/trend-data/rising.json';
-  try {
-    return await readSnapshot(url, now);
-  } catch (error) {
-    if (customUrl) throw error;
-    return readSnapshot('https://api.github.com/repos/xiaoxiaowen610/xBatch/contents/rising.json?ref=trend-data', now,
-      { Accept: 'application/vnd.github.raw+json' });
+  if (customUrl) return parseTrendSnapshot(await readSnapshot(customUrl), now);
+
+  const raw = 'https://raw.githubusercontent.com/xiaoxiaowen610/xBatch/trend-data/rising.json';
+  const api = 'https://api.github.com/repos/xiaoxiaowen610/xBatch/contents/rising.json?ref=trend-data';
+  // A cached raw file can return HTTP 200 long after the schedule has advanced.
+  let snapshot = await readSnapshot(raw).catch(() => undefined);
+  if (snapshot && usable(snapshot.feeds.X, now) && !snapshot.feeds.X.stale) return parseTrendSnapshot(snapshot, now);
+  const latest = await readSnapshot(api, { Accept: 'application/vnd.github.raw+json' }).catch(() => undefined);
+  if (latest && (!snapshot || Date.parse(latest.generatedAt) > Date.parse(snapshot.generatedAt))) snapshot = latest;
+
+  // A delayed scheduled run affects every copy of the file. Ask the same public
+  // X source for a timestamped sample. No baseline means no growth claim.
+  const last = snapshot?.feeds.X;
+  if (!usable(last, now) || last.stale) {
+    const X = await readLiveX(now).catch(() => undefined);
+    if (X && (!usable(last, now) || Date.parse(X.sampledAt) > Date.parse(last.sampledAt))) {
+      const result = parseTrendSnapshot({
+        version: 1, generatedAt: now.toISOString(), feeds: { ...snapshot?.feeds, X },
+      }, now);
+      result.note += ' · X 补采于 ' + time(X.sampledAt);
+      return result;
+    }
   }
+  if (!snapshot) throw new Error('暂时无法读取上升榜，请检查网络后重试。');
+  return parseTrendSnapshot(snapshot, now);
 }
 
-async function readSnapshot(url: string, now: Date, headers?: HeadersInit) {
+async function readLiveX(now: Date) {
+  const response = await fetch(X_URL, {
+    credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
+    cache: 'no-store', signal: AbortSignal.timeout(4000),
+  });
+  if (response.ok) return parseTechTwitter(await response.json(), now.toISOString(), true);
+}
+
+async function readSnapshot(url: string, headers?: HeadersInit): Promise<TrendSnapshot> {
   const response = await fetch(url, { headers, credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(8000) });
-  if (!response.ok) throw new Error(`暂时无法读取上升榜（HTTP ${response.status}）`);
-  return parseTrendSnapshot(await response.json(), now);
+  if (!response.ok) throw new Error('暂时无法读取上升榜（HTTP ' + response.status + '）');
+  return validateSnapshot(await response.json());
 }

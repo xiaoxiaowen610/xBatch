@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ClipboardPaste } from 'lucide-react';
+import { ArrowRight, Check, ClipboardPaste } from 'lucide-react';
 import { Modal } from './Modal';
 import type { DiscoverCandidate } from '../lib/discover';
 
@@ -33,34 +33,38 @@ export function CaptureNote({ candidate, owner, onClose, onSave }: {
   candidate: DiscoverCandidate;
   owner: string;
   onClose: () => void;
-  onSave: (text: string) => Promise<void>;
+  onSave: (text: string, draft: boolean) => Promise<void>;
 }) {
   const [text, update, clear] = useCaptureText(JSON.stringify(['xbatch.point', owner, candidate.normalizedUrl || candidate.id]));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  async function save() {
+  async function save(draft: boolean) {
     if (busy || !text.trim()) return;
     setBusy(true);
+    setError('');
     try {
-      await onSave(text.trim());
+      await onSave(text.trim(), draft);
       clear();
       onClose();
-    } catch {
-      setError('观点未保存，请检查本机存储后重试。');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '观点未保存，请检查本机存储后重试。');
       setBusy(false);
     }
   }
 
   return <Modal title="记观点" onClose={() => { if (!busy) onClose(); }} footer={
-    <div className="modal-actions between">
-      <span className="muted tiny">自动关联原文</span>
-      <button type="button" className="button button-primary" disabled={busy || !text.trim()} onClick={() => void save()}>
+    <div className="note-actions">
+      <button type="button" className="button" disabled={busy || !text.trim()} onClick={() => void save(false)}>
         <Check size={16} />保存观点
+      </button>
+      <button type="button" className="button button-primary" disabled={busy || !text.trim()} onClick={() => void save(true)}>
+        保存并起稿<ArrowRight size={16} />
       </button>
     </div>
   }>
     <div className="capture-form">
       <p className="note-origin">{candidate.title}</p>
+      <span className="muted tiny">起稿时自动带上这条观点和原文链接</span>
       <textarea data-focus aria-label="我的观点" placeholder="这条信息让你想到了什么？" rows={4} value={text}
         disabled={busy} onChange={e => update(e.target.value)} />
       {error && <p role="alert" className="form-error">{error}</p>}
