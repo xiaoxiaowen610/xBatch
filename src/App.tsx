@@ -14,6 +14,7 @@ import { Modal } from './components/Modal';
 import { PublishModal } from './components/PublishModal';
 import { CaptureNote } from './components/CaptureNote';
 import { usePostImports } from './hooks/usePostImports';
+import { usePublishReturn, type PublishReview } from './hooks/usePublishReturn';
 import { QuickCaptureModal } from './components/QuickCaptureModal';
 import { Shell } from './components/Shell';
 import { TopicDetailModal } from './components/TopicDetailModal';
@@ -116,7 +117,7 @@ export default function App() {
   const [activeId, setActiveIdState] = useState(() => readPreference('xbatch.nextDraft'));
   const [accountOpen, setAccountOpen] = useState(false);
   const [manualCopy, setManualCopy] = useState('');
-  const [publishing, setPublishing] = useState<{ draft: Draft; intentId: string; initialHold: PublishHold | null } | null>(null);
+  const [publishing, setPublishing] = useState<(PublishReview & { fromX?: boolean }) | null>(null);
   const [captureState, setCaptureState] = useState<{ mode: 'capture' | 'import'; material?: Material | null; topicTitle?: string } | null>(null);
   const [note, setNote] = useState<{ candidate: DiscoverCandidate; postUrl?: string } | null>(null);
   const [activeTopicId, setActiveTopicId] = useState<string | null>(null);
@@ -282,6 +283,24 @@ export default function App() {
     }
   }, [showToast]);
 
+  const prepareReview = useCallback(async (draft: Draft): Promise<PublishReview> => {
+    const intentId = await workspace.getPublishIntent(draft.id);
+    const initialHold = await workspace.getPublishHold(intentId);
+    return { draft, intentId, initialHold };
+  }, [workspace.getPublishIntent, workspace.getPublishHold]);
+
+  const rememberReturn = usePublishReturn(JSON.stringify([owner, page, selectedId]), review => {
+    const { draft } = review;
+    const current = workspace.drafts.find(d => d.id === draft.id);
+    if (!current || publishing || manualCopy || !workspace.ready || blockReasons[draft.id]
+      || workspace.publications.some(p => p.draftId === draft.id)) return;
+    if (fullText(current) !== fullText(draft) || current.assetIds.join() !== draft.assetIds.join()) {
+      showToast('稿件内容已变动，请手动核对发布记录');
+      return;
+    }
+    setPublishing({ ...review, fromX: true });
+  });
+
   const openX = (draft: Draft): void | false => {
     const reason = readiness([draft], workspace.materials, workspace.assets, day, plan.timeZone).blockReasons[draft.id];
     if (reason || workspace.publications.some(p => p.draftId === draft.id)) {
@@ -289,7 +308,10 @@ export default function App() {
       return false;
     }
     void copyDraft(draft);
-    void workspace.getPublishIntent(draft.id).catch(() => showToast('无法保存发布意图，请检查本机存储'));
+    rememberReturn(prepareReview(draft).catch(() => {
+      showToast('无法保存发布意图，请检查本机存储');
+      return null;
+    }));
   };
 
   const handleConfirm = useCallback(async (draft: Draft) => {
@@ -301,14 +323,13 @@ export default function App() {
       navigate('records');
       return;
     }
+    rememberReturn();
     try {
-      const intentId = await workspace.getPublishIntent(draft.id);
-      const initialHold = await workspace.getPublishHold(intentId);
-      setPublishing({ draft, intentId, initialHold });
+      setPublishing(await prepareReview(draft));
     } catch {
       showToast('无法打开发布确认，请检查本机存储后重试');
     }
-  }, [blockReasons, workspace.publications, workspace.getPublishIntent, workspace.getPublishHold, navigate, showToast]);
+  }, [blockReasons, workspace.publications, rememberReturn, prepareReview, navigate, showToast]);
 
   const holdPublication = useCallback(async (hold: PublishHold) => {
     await workspace.savePublishHold(hold);
@@ -702,7 +723,10 @@ export default function App() {
             recentDrafts={workspace.drafts}
             onDerive={(draft, body, title) => saveVariant([draft], title, body, 'short')}
             onCopy={(draft, markdown) => void copyDraft(draft, markdown)}
-            onBack={() => navigate(origin.current.page)}
+            onBack={() => {
+              // A completed save must not undo a navigation made while it was pending.
+              if (previousPage.current === 'editor') navigate(origin.current.page);
+            }}
             onOpenX={openX}
             onNew={() => void handleNew()}
             onConfirm={(draft) => void handleConfirm(draft)}
@@ -733,7 +757,13 @@ export default function App() {
         onToast={showToast}
       />
     )}
-    {publishing && <PublishModal draft={publishing.draft} assets={workspace.assets} intentId={publishing.intentId} initialHold={publishing.initialHold} onClose={() => setPublishing(null)} onHold={holdPublication} onConfirm={confirmPublication} />}
+    {publishing && <PublishModal draft={publishing.draft} assets={workspace.assets} intentId={publishing.intentId}
+      initialHold={publishing.initialHold} onClose={() => setPublishing(null)}
+      onEdit={publishing.fromX ? () => {
+        setPublishing(null);
+        openDraftInEditor(publishing.draft.id);
+      } : undefined}
+      onHold={holdPublication} onConfirm={confirmPublication} />}
     {note && <CaptureNote key={owner + note.candidate.id} candidate={note.candidate} owner={owner} onSave={savePoint} onClose={() => setNote(null)} />}
     {captureState && (
       <QuickCaptureModal

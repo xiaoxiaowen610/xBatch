@@ -145,6 +145,7 @@
 }
 @media (max-width: 365px) {
   .reading-actions .button { padding-inline: 6px; }
+  .modal-foot .publish-actions .button { padding-inline: 6px; font-size: 13px; }
   .reading-actions .button svg, .publish-actions .button svg { display: none; }
   .discover-header .header-actions .button { padding-inline: 5px; }
   .editor-bottom .button, .editor-top-right .button { padding-inline: 5px; font-size: 12px; }

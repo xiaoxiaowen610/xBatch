@@ -13,11 +13,12 @@ interface PublishModalProps {
   intentId: string;
   initialHold?: PublishHold | null;
   onClose: () => void;
+  onEdit?: () => void;
   onHold: (hold: PublishHold) => Promise<void>;
   onConfirm: (draft: Draft, body: string, url: string, publishedAt: string, intentId: string) => Promise<Publication>;
 }
 
-export function PublishModal({ draft, assets, intentId, initialHold, onClose, onHold, onConfirm }: PublishModalProps) {
+export function PublishModal({ draft, assets, intentId, initialHold, onClose, onEdit, onHold, onConfirm }: PublishModalProps) {
   const [body, setBody] = useState(() => initialHold?.body ?? plainText(fullText(draft)));
   const [url, setUrl] = useState(() => initialHold?.postUrl ?? '');
   const [publishedAt, setPublishedAt] = useState(() => initialHold?.publishedAt || dateTimeLocalValue());
@@ -51,7 +52,7 @@ export function PublishModal({ draft, assets, intentId, initialHold, onClose, on
     <>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="modal-actions between publish-actions">
-        <button className="button button-ghost" disabled={submitting} onClick={onClose}>取消</button>
+        <button className="button button-ghost" disabled={submitting} onClick={onEdit || onClose}>{onEdit ? '继续编辑' : '取消'}</button>
         <div className="row">
           <button className="button" disabled={submitting} onClick={() => void hold()}><Clock3 size={15} />暂存核对</button>
           <button className="button button-primary" disabled={submitting} onClick={() => void submit()}>
@@ -62,7 +63,7 @@ export function PublishModal({ draft, assets, intentId, initialHold, onClose, on
     </>
   }>
     <div className="publish-form">
-      <p className="modal-intro">请在 X 发出后确认。这里只保存记录，不会再次发帖。</p>
+      <p className="modal-intro">{onEdit ? '这条在 X 发出了吗？发出后再确认，没发可以继续编辑。' : '请在 X 发出后确认。这里只保存记录，不会再次发帖。'}</p>
       <div className="form-grid">
         <div className="field">
           <div className="between">

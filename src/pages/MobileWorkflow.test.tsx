@@ -158,3 +158,76 @@ it('从发现页打开原文、记观点并保存正文，关闭后回到原详�
   expect(materials[0].article?.markdown).toContain('使用示例');
   expect(get).toHaveBeenCalledTimes(1);
 });
+
+function switchVisibility(hidden: boolean) {
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(hidden);
+  fireEvent(document, new Event('visibilitychange'));
+}
+
+async function handoffToX() {
+  const link = await screen.findByRole('link', { name: '去 X 发布' });
+  link.addEventListener('click', event => event.preventDefault(), { once: true });
+  fireEvent.click(link);
+}
+
+it('返回 X 发布核对只弹一次，可回去编辑，明确确认后才生成记录', async () => {
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn(async () => {}) } });
+  render(<App />);
+  await click('快记或写草稿');
+  enter('想法和链接', '测试切回工作台');
+  await click('写草稿');
+  await click('预览');
+  await handoffToX();
+  switchVisibility(false);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  switchVisibility(true);
+  switchVisibility(false);
+  const review = await screen.findByRole('dialog', { name: '确认发布记录' });
+  expect(within(review).getByLabelText('实际正文')).toHaveValue('测试切回工作台');
+  expect((await loadWorkspace()).publications).toHaveLength(0);
+  await click('继续编辑');
+  expect(await screen.findByLabelText('稿件正文')).toHaveValue('测试切回工作台');
+  switchVisibility(true);
+  switchVisibility(false);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await handoffToX();
+  switchVisibility(true);
+  switchVisibility(false);
+  await click('确认已发布');
+  await waitFor(async () => expect((await loadWorkspace()).publications).toHaveLength(1));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  switchVisibility(true);
+  switchVisibility(false);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('待发布页从 X 切回后可直接转入对应稿件继续编辑', async () => {
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn(async () => {}) } });
+  render(<App />);
+  await click('快记或写草稿');
+  enter('想法和链接', '待发布里选中的那条');
+  await click('写草稿');
+  await click('标为就绪');
+  const nav = within(screen.getByRole('navigation', { name: '移动导航' }));
+  fireEvent.click(nav.getByRole('link', { name: '待发布' }));
+  await handoffToX();
+  switchVisibility(true);
+  switchVisibility(false);
+  await click('继续编辑');
+  expect(await screen.findByLabelText('稿件正文')).toHaveValue('待发布里选中的那条');
+  expect((await loadWorkspace()).publications).toHaveLength(0);
+});
+
+it('X 在后台打开、用户继续操作工作台时，下一次切换应用不弹无关核对', async () => {
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn(async () => {}) } });
+  render(<App />);
+  await click('快记或写草稿');
+  enter('想法和链接', '不应被计数');
+  await click('写草稿');
+  await handoffToX();
+  fireEvent.pointerDown(screen.getByLabelText('稿件正文'));
+  switchVisibility(true);
+  switchVisibility(false);
+  expect((await loadWorkspace()).publications).toHaveLength(0);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});

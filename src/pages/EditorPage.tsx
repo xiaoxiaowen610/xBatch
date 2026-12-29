@@ -323,7 +323,10 @@ export function EditorPage({ draft: initialDraft, assets, relatedMaterials = [],
           <button className="button button-small" disabled={Boolean(readyBlock) || !draft.body.trim()}
             onClick={() => void markReady().catch(() => onToast('保存失败，请复制正文备份后重试'))}>标为就绪</button>}
         <button className="button button-small" disabled={!draft.body.trim()} onClick={() => onConfirm(draft)}>标记已发布</button>
-        {onOpenX && <PostLink draft={draft} blocked={readyBlock} onOpenX={onOpenX} />}
+        {onOpenX && <PostLink draft={draft} blocked={readyBlock} onOpenX={item => {
+          if (onOpenX(item) === false) return false;
+          setView('write');
+        }} />}
       </div>
     </div>
     {draft.assetIds.length > 0 && <p className={`editor-retention ${view === 'preview' ? 'mobile-hidden' : ''}`}><Trash2 size={13} />移除配图只影响当前稿件，已发布记录仍保留原图。</p>}
