@@ -132,6 +132,15 @@
   .plan-queue .queue-actions .button, .post-actions .button { gap: 4px; min-height: 40px; padding: 0 7px; }
   .post-actions .button:not(.post-link) svg { display: none; }
 }
+@media (max-width: 410px) {
+  /* Keep the five ready-draft actions on one row without shrinking icon targets. */
+  .plan-queue .queue-actions .button svg { display: none; }
+  .plan-queue .queue-actions:has(.post-link) .button { flex: 1 0 auto; padding-inline: 5px; }
+}
+@media (max-width: 345px) {
+  .plan-queue .queue-actions { gap: 2px; }
+  .plan-queue .queue-actions:has(.post-link) .button { padding-inline: 3px; }
+}
 @media (max-width: 365px) {
   .reading-actions .button { padding-inline: 6px; }
   .reading-actions .button svg, .publish-actions .button svg { display: none; }

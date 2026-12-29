@@ -29,6 +29,9 @@ export function useVisibleImpressions(items: DiscoverCandidate[], record: (items
         latest.current.record([item], { commitToUi: false });
       }, 2000));
     }
+    // The compact discovery header scrolls away. Only the fixed bar, including
+    // the device's bottom inset, covers part of the visible viewport.
+    const nav = root.closest('.app-shell')?.querySelector<HTMLElement>('.mobile-nav');
     const observer = new IntersectionObserver(entries => {
       for (const entry of entries) {
         const node = entry.target as HTMLElement;
@@ -41,7 +44,7 @@ export function useVisibleImpressions(items: DiscoverCandidate[], record: (items
           timers.delete(node);
         }
       }
-    }, { threshold: 0.5, rootMargin: window.innerWidth <= 760 ? '-58px 0px -68px' : '0px' });
+    }, { threshold: 0.5, rootMargin: '0px 0px -' + (nav?.offsetHeight ?? 0) + 'px' });
     const clear = () => {
       timers.forEach(id => window.clearTimeout(id));
       timers.clear();
