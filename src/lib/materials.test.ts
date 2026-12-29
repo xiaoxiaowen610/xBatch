@@ -6,11 +6,13 @@ import {
 import { defaultSubscriptionSettings, rankForYouCandidates } from './subscription';
 import {
   benefitStatusLabel,
+  buildDraftFromMaterials,
   extractUrlsFromText,
   getBenefitStatus,
   isBenefitExpired,
   normalizeMaterialUrl,
   parseXResearchUrls,
+  stripGenericAngleLines,
 } from './materials';
 import type { Material } from '../types';
 
@@ -48,6 +50,33 @@ describe('P1 链接规范化与素材解析', () => {
 
     const bad = parseXResearchUrls('https://evil.example/a/status/111111');
     expect(bad.invalid).toEqual(['https://evil.example/a/status/111111']);
+  });
+
+  it('起草时剥离泛化的创作角度模板句，保留真实摘要与个人研究笔记', () => {
+    const cleaned = stripGenericAngleLines(
+      'HN 飙升讨论 · 33 赞 / 16 评论\n创作角度：提炼文章核心观点，结合 HN 评论区的高赞反例写出自己的工程判断。\n我的判断：品味来自真实取舍',
+    );
+    expect(cleaned).toBe('HN 飙升讨论 · 33 赞 / 16 评论\n我的判断：品味来自真实取舍');
+
+    const draft = buildDraftFromMaterials([
+      {
+        id: 'm-clean',
+        title: 'You Had No Taste Before AI',
+        body: 'HN 飙升讨论 · 33 赞 / 16 评论\n建议角度：写一套模板',
+        url: 'https://example.com/taste',
+        normalizedUrl: 'https://example.com/taste',
+        source: 'HN',
+        author: 'karakoram',
+        category: 'idea',
+        topicTag: '效率工具',
+        assetIds: [],
+        createdAt: '2026-12-27T00:00:00.000Z',
+        updatedAt: '2026-12-27T00:00:00.000Z',
+      },
+    ]);
+    expect(draft.body).toContain('HN 飙升讨论 · 33 赞 / 16 评论');
+    expect(draft.body).not.toContain('建议角度：');
+    expect(draft.body).toContain('https://example.com/taste');
   });
 });
 

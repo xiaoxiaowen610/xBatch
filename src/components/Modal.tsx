@@ -1,14 +1,16 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
 import { X } from 'lucide-react';
 
 interface ModalProps {
   title: string;
   children: ReactNode;
+  footer?: ReactNode;
+  bodyRef?: RefObject<HTMLDivElement | null>;
   onClose: () => void;
   wide?: boolean;
 }
 
-export function Modal({ title, children, onClose, wide = false }: ModalProps) {
+export function Modal({ title, children, footer, bodyRef, onClose, wide = false }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const closeRef = useRef(onClose);
@@ -38,7 +40,8 @@ export function Modal({ title, children, onClose, wide = false }: ModalProps) {
           <h2 id={titleId}>{title}</h2>
           <button className="icon-button" type="button" aria-label="关闭" onClick={onClose}><X size={19} /></button>
         </header>
-        <div className="modal-body">{children}</div>
+        <div ref={bodyRef} className="modal-body">{children}</div>
+        {footer && <footer className="modal-foot">{footer}</footer>}
       </div>
     </dialog>
   );

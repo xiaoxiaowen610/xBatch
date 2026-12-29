@@ -150,10 +150,15 @@ export function TopicResearchModal({
   const [reportItems, setReportItems] = useState<MergeableSourceItem[]>([]);
   const [experimentNotes, setExperimentNotes] = useState<Record<number, string>>({});
   const [archiving, setArchiving] = useState(false);
+  const modalBodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     void loadPersonalSkillConfig().then(setStyle).catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    if (modalBodyRef.current) modalBodyRef.current.scrollTop = 0;
+  }, [step]);
 
   const selectedHits = useMemo(
     () => hits.filter((hit) => selectedKeys.includes(hit.key)),
@@ -364,8 +369,70 @@ export function TopicResearchModal({
     }
   }
 
+  const modalFooter =
+    step === 'search' ? (
+      <div className="modal-actions between wrap-row topic-research-foot">
+        <button
+          type="button"
+          className="button"
+          disabled={Boolean(extractProgress) || unextractedSelected.length === 0}
+          onClick={() => void runBatchExtract()}
+        >
+          <Download size={15} />
+          {extractProgress
+            ? `正在批量提取 ${extractProgress.done}/${extractProgress.total}…`
+            : unextractedSelected.length > 0
+              ? `批量提取所选正文 (${unextractedSelected.length} 篇)`
+              : '所选文章已有正文'}
+        </button>
+        <button
+          type="button"
+          className="button button-primary"
+          disabled={selectedHits.length === 0 || Boolean(extractProgress)}
+          onClick={compareSelected}
+        >
+          下一步：对比观点 ({selectedHits.length} 篇) <ArrowRight size={15} />
+        </button>
+      </div>
+    ) : step === 'prompt' ? (
+      <div className="modal-actions between topic-research-foot">
+        <button type="button" className="button button-ghost" onClick={() => setStep('search')}>
+          返回选文章
+        </button>
+        <button
+          type="button"
+          className="button button-primary"
+          disabled={!rawJson.trim()}
+          onClick={() => void handleParseReport()}
+        >
+          <Sparkles size={15} />解析对比面板
+        </button>
+      </div>
+    ) : step === 'report' && report ? (
+      <div className="modal-actions between wrap-row topic-research-foot">
+        <button type="button" className="button button-ghost" onClick={() => setStep('prompt')}>
+          返回粘贴修改
+        </button>
+        <button
+          type="button"
+          className="button button-primary"
+          disabled={archiving}
+          onClick={() => void handleArchive()}
+        >
+          <FolderPlus size={15} />
+          {archiving ? '归档中…' : '归档到选题工作夹'}
+        </button>
+      </div>
+    ) : null;
+
   return (
-    <Modal title="同题研究 · 搜文对比与找实测点" onClose={() => { if (!extractProgress && !archiving) onClose(); }} wide>
+    <Modal
+      title="同题研究 · 搜文对比与找实测点"
+      onClose={() => { if (!extractProgress && !archiving) onClose(); }}
+      footer={modalFooter}
+      bodyRef={modalBodyRef}
+      wide
+    >
       <div className="topic-research-modal">
         <div className="ideas-tabs topic-research-steps" role="tablist" aria-label="同题研究步骤">
           <button
@@ -442,7 +509,24 @@ export function TopicResearchModal({
             )}
 
             {hits.length > 0 ? (
-              <div className="topic-hit-list">
+              <>
+                <div className="topic-hit-summary between">
+                  <span className="muted tiny">共找到 {hits.length} 篇 · 已选 {selectedHits.length} 篇</span>
+                  {selectedHits.length > 0 ? (
+                    <button type="button" className="text-button tiny" onClick={() => setSelectedKeys([])}>
+                      清空已选
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="text-button tiny"
+                      onClick={() => setSelectedKeys(hits.slice(0, Math.min(4, hits.length)).map((item) => item.key))}
+                    >
+                      选前 {Math.min(4, hits.length)} 篇
+                    </button>
+                  )}
+                </div>
+                <div className="topic-hit-list">
                 {hits.map((hit) => {
                   const picked = selectedKeys.includes(hit.key);
                   const status = extractStatus[hit.key];
@@ -453,10 +537,10 @@ export function TopicResearchModal({
                   return (
                     <div key={hit.key} className={`topic-hit-card ${picked ? 'is-picked' : ''}`}>
                       <div className="between wrap-row topic-hit-head">
-                        <div className="row wrap-row">
+                        <div className="row wrap-row topic-hit-meta">
                           <button
                             type="button"
-                            className="icon-button compact-icon"
+                            className="icon-button compact-icon topic-hit-check"
                             aria-label={picked ? `取消勾选 ${hit.title}` : `勾选 ${hit.title}`}
                             onClick={() => toggleKey(hit.key)}
                           >
@@ -469,7 +553,7 @@ export function TopicResearchModal({
                           {hit.statsLabel && <span className="muted tiny">· {hit.statsLabel}</span>}
                           {hit.publishedLabel && <span className="muted tiny">· {hit.publishedLabel}</span>}
                         </div>
-                        <div className="row">
+                        <div className="row topic-hit-links">
                           {hit.url && (
                             <a href={hit.article?.xPost ? hit.article.url : hit.url} target="_blank" rel="noopener noreferrer" className="origin-link tiny">
                               原文 <ExternalLink size={12} />
@@ -534,41 +618,14 @@ export function TopicResearchModal({
                     </div>
                   );
                 })}
-              </div>
+                </div>
+              </>
             ) : (
               <div className="empty-state topic-empty-hint">
                 <Scale size={24} />
                 <p>输入一个你想深挖的话题，一键并行搜索 Hacker News 高赞文章、GitHub 开源项目与本机灵感库，批量提正文后再对比观点与空白实测点。</p>
               </div>
             )}
-
-            <div className="modal-actions between wrap-row">
-              <div className="row wrap-row">
-                <button
-                  type="button"
-                  className="button"
-                  disabled={Boolean(extractProgress) || unextractedSelected.length === 0}
-                  onClick={() => void runBatchExtract()}
-                >
-                  <Download size={15} />
-                  {extractProgress
-                    ? `正在批量提取 ${extractProgress.done}/${extractProgress.total}…`
-                    : unextractedSelected.length > 0
-                      ? `批量提取所选正文 (${unextractedSelected.length} 篇)`
-                      : '所选文章已有正文'}
-                </button>
-              </div>
-              <div className="row">
-                <button
-                  type="button"
-                  className="button button-primary"
-                  disabled={selectedHits.length === 0 || Boolean(extractProgress)}
-                  onClick={compareSelected}
-                >
-                  下一步：对比观点 ({selectedHits.length} 篇) <ArrowRight size={15} />
-                </button>
-              </div>
-            </div>
           </div>
         )}
 
@@ -631,20 +688,6 @@ export function TopicResearchModal({
             </label>
 
             {parseError && <p className="form-error" role="alert">{parseError}</p>}
-
-            <div className="modal-actions between">
-              <button type="button" className="button button-ghost" onClick={() => setStep('search')}>
-                返回选文章
-              </button>
-              <button
-                type="button"
-                className="button button-primary"
-                disabled={!rawJson.trim()}
-                onClick={() => void handleParseReport()}
-              >
-                <Sparkles size={15} />解析对比面板
-              </button>
-            </div>
           </div>
         )}
 
@@ -719,21 +762,6 @@ export function TopicResearchModal({
                 ))}
               </div>
             </section>
-
-            <div className="modal-actions between wrap-row">
-              <button type="button" className="button button-ghost" onClick={() => setStep('prompt')}>
-                返回粘贴修改
-              </button>
-              <button
-                type="button"
-                className="button button-primary"
-                disabled={archiving}
-                onClick={() => void handleArchive()}
-              >
-                <FolderPlus size={15} />
-                {archiving ? '归档中…' : '归档到选题工作夹'}
-              </button>
-            </div>
           </div>
         )}
       </div>

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type ReactNode } from 'react';
-import { ArrowLeft, Bold, Check, Cloud, Code2, Copy, ExternalLink, FileText, Heading2, ImagePlus, Link2, List, Maximize2, Minimize2, Plus, Send, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Bold, BookOpen, Check, Cloud, Code2, Copy, Eye, FileText, Heading2, ImagePlus, Link2, List, Maximize2, Minimize2, Plus, Send, Trash2, X } from 'lucide-react';
 import { AssetDownload } from '../components/AssetDownload';
 import { AssetImage } from '../components/AssetImage';
+import { Modal } from '../components/Modal';
 import { PageHeader } from '../components/PageHeader';
+import { ReferenceMaterialsPanel } from '../components/ReferenceMaterialsPanel';
 import { SaveStatus } from '../components/Shell';
 import { VersionHistoryModal } from '../components/VersionHistoryModal';
 import { WritingTools } from '../components/WritingTools';
@@ -15,6 +17,7 @@ interface EditorPageProps {
   draft: Draft;
   assets: Asset[];
   relatedMaterials?: Material[];
+  onSaveMaterialArticle?: (material: Material, article: NonNullable<Material['article']>) => Promise<Material>;
   recentDrafts?: Draft[];
   readyBlock?: string;
   onDerive?: (draft: Draft, body: string, title: string) => Promise<void>;
@@ -67,9 +70,11 @@ function sameDraftContent(a: Draft, b: Draft) {
     && a.assetIds.every((id, index) => id === b.assetIds[index]);
 }
 
-export function EditorPage({ draft: initialDraft, assets, relatedMaterials = [], recentDrafts = [], readyBlock, onDerive, saveState, online, onSave, onCopy, onBack, onNew, onConfirm, onToast }: EditorPageProps) {
+export function EditorPage({ draft: initialDraft, assets, relatedMaterials = [], onSaveMaterialArticle, recentDrafts = [], readyBlock, onDerive, saveState, online, onSave, onCopy, onBack, onNew, onConfirm, onToast }: EditorPageProps) {
   const [draft, setDraft] = useState(initialDraft);
   const [view, setView] = useState<'write' | 'preview'>('write');
+  const [sideTab, setSideTab] = useState<'preview' | 'refs'>('preview');
+  const [refsOpen, setRefsOpen] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const baselineRef = useRef(initialDraft);
@@ -93,9 +98,37 @@ export function EditorPage({ draft: initialDraft, assets, relatedMaterials = [],
     });
   }, [initialDraft]);
 
+  useEffect(() => {
+    if (relatedMaterials.length === 0 && sideTab === 'refs') {
+      setSideTab('preview');
+    }
+  }, [relatedMaterials.length, sideTab]);
+
   const update = (next: Draft, additions: Asset[] = []) => {
     setDraft(next);
     void onSave(next, additions).catch(() => undefined);
+  };
+
+  const insertAtCursor = (snippet: string, toastMessage?: string) => {
+    const clean = snippet.trim();
+    if (!clean) return;
+    const field = textarea.current;
+    const hasSelection = field && document.activeElement === field;
+    const start = hasSelection ? field.selectionStart : draft.body.length;
+    const end = hasSelection ? field.selectionEnd : draft.body.length;
+    const before = draft.body.slice(0, start);
+    const after = draft.body.slice(end);
+    const leading = before && !before.endsWith('\n\n') ? (before.endsWith('\n') ? '\n' : '\n\n') : '';
+    const trailing = after && !after.startsWith('\n') ? '\n\n' : '';
+    const body = `${before}${leading}${clean}${trailing}${after}`;
+    const nextPos = before.length + leading.length + clean.length;
+    setView('write');
+    update({ ...draft, body });
+    if (toastMessage) onToast(toastMessage);
+    requestAnimationFrame(() => {
+      field?.focus();
+      field?.setSelectionRange(nextPos, nextPos);
+    });
   };
 
   const addFiles = (files: File[]) => {
@@ -174,10 +207,36 @@ export function EditorPage({ draft: initialDraft, assets, relatedMaterials = [],
     onToast('已导出带头信息的博客 Markdown');
   };
 
-  return <><PageHeader title="创作" description={draft.kind === 'long' ? '长文' : '短帖'}><button className="button desktop-action" onClick={onNew}><Plus size={16} />新建</button><button className="button button-primary" disabled={!draft.body.trim()} onClick={() => onConfirm(draft)}><Send size={16} />确认发布</button></PageHeader>
+  const openView = (next: 'write' | 'preview') => {
+    setView(next);
+    if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
+  };
+
+  const showingDesktopRefs = sideTab === 'refs' && view !== 'preview' && relatedMaterials.length > 0;
+
+  return <>
+    <div className={view === 'preview' ? 'mobile-hidden' : ''}>
+      <PageHeader title="创作" description={draft.kind === 'long' ? '长文' : '短帖'}>
+        <button className="button desktop-action" onClick={onNew}><Plus size={16} />新建</button>
+        <button className="button button-primary" disabled={!draft.body.trim()} onClick={() => onConfirm(draft)}><Send size={16} />确认发布</button>
+      </PageHeader>
+    </div>
     <div className={`editor-layout ${focusMode ? 'is-focus' : ''}`}>
-      <section className="panel editor-paper">
-        <div className="editor-top between"><button className="text-button" onClick={onBack}><ArrowLeft size={15} />返回</button><SaveStatus state={saveState} online={online} /></div>
+      <section className={`panel editor-paper ${view === 'preview' ? 'mobile-hidden' : ''}`}>
+        <div className="editor-top between">
+          <button className="text-button" onClick={onBack}><ArrowLeft size={15} />返回</button>
+          <div className="row editor-top-right">
+            <SaveStatus state={saveState} online={online} />
+            {relatedMaterials.length > 0 && (
+              <button type="button" className="button button-small mobile-ref-btn" onClick={() => setRefsOpen(true)}>
+                <BookOpen size={14} />素材 ({relatedMaterials.length})
+              </button>
+            )}
+            <button type="button" className="button button-small mobile-preview-btn" onClick={() => openView('preview')}>
+              <Eye size={14} />预览
+            </button>
+          </div>
+        </div>
         <div className="editor-title-wrap"><input className="editor-title" aria-label="稿件标题" placeholder="给这篇稿件起个标题" value={draft.title} onChange={(event) => update({ ...draft, title: event.target.value })} /><input className="editor-topic" aria-label="所属选题" placeholder="所属选题，例如：X Batch 开发日志" value={draft.topic} onChange={(event) => update({ ...draft, topic: event.target.value })} /></div>
         <div className="editor-toolbar">
           <div className="kind-switch"><button className={draft.kind === 'short' ? 'selected' : ''} onClick={() => update({ ...draft, kind: 'short' })}>短帖</button><button className={draft.kind === 'long' ? 'selected' : ''} onClick={() => update({ ...draft, kind: 'long' })}>长文</button></div>
@@ -207,43 +266,100 @@ export function EditorPage({ draft: initialDraft, assets, relatedMaterials = [],
             onExportBlogMd={exportBlogMarkdown}
           />
         </div>
-        <div className="mobile-editor-tabs"><button className={view === 'write' ? 'selected' : ''} onClick={() => setView('write')}>撰写</button><button className={view === 'preview' ? 'selected' : ''} onClick={() => setView('preview')}>预览</button></div>
-        <div className={`editor-write-view ${view === 'preview' ? 'mobile-hidden' : ''}`}><textarea ref={textarea} className="editor-body" aria-label="稿件正文" placeholder="写下一个发现，或者直接粘贴截图…" value={draft.body} onChange={(event) => update({ ...draft, body: event.target.value })} onPaste={handlePaste} spellCheck="false" />
+        <div className="editor-write-view">
+          <textarea ref={textarea} className="editor-body" aria-label="稿件正文" placeholder="写下一个发现，或者直接粘贴截图…" value={draft.body} onChange={(event) => update({ ...draft, body: event.target.value })} onPaste={handlePaste} spellCheck="false" />
           {draftAssets.length > 0 && <div className="editor-assets">{draftAssets.map((asset) => <figure key={asset.id}><AssetImage asset={asset} alt="稿件配图" width={640} height={420} /><button className="asset-remove" aria-label={`移除图片 ${asset.name}`} title="从当前稿件移除，历史发布快照不受影响" onClick={() => update({ ...draft, assetIds: draft.assetIds.filter((id) => id !== asset.id) })}><X size={16} /></button><figcaption><span>{asset.name}</span>{!asset.synced && <Cloud size={13} />}<AssetDownload asset={asset} label="保存" /></figcaption></figure>)}</div>}
-          {relatedMaterials.length > 0 && (
-            <details className="editor-references" open>
-              <summary>同题参考素材与出处 · {relatedMaterials.length} 条</summary>
-              <div className="editor-reference-list">
-                {relatedMaterials.map((item) => (
-                  <div key={item.id} className="editor-reference-item">
-                    <div className="between">
-                      <strong>{item.title}</strong>
-                      {item.url ? (
-                        <a href={item.url} target="_blank" rel="noopener noreferrer" className="origin-link tiny">
-                          {item.author || item.source} <ExternalLink size={12} />
-                        </a>
-                      ) : (
-                        <span className="muted tiny">{item.source || '随手记'}</span>
-                      )}
-                    </div>
-                    {item.body && <p>{item.body}</p>}
-                    {item.xResearch?.postUrls.map((postUrl) => (
-                      <a key={postUrl} href={postUrl} target="_blank" rel="noopener noreferrer" className="origin-link tiny">
-                        X 参考帖：{postUrl} <ExternalLink size={11} />
-                      </a>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            </details>
-          )}
         </div>
         {readyBlock && <p className="writing-block">{readyBlock}</p>}
         <div className="editor-bottom between"><span className="muted small">{draft.body.length} 字 · 支持 Markdown 与粘贴截图</span><div className="row"><button className="button button-small" onClick={() => onCopy(draft)}><Copy size={15} />复制</button>{draft.status === 'ready' && !readyBlock ? <span className="tag tag-green"><Check size={13} />已就绪</span> : <button className="button button-primary button-small" disabled={Boolean(readyBlock)} onClick={() => void markReady().catch(() => onToast('保存失败，请复制正文备份后重试'))}>标为就绪</button>}</div></div>
       </section>
-      {!focusMode && <aside className={`panel editor-preview ${view === 'write' ? 'mobile-hidden' : ''}`}><div className="preview-head between"><span className="eyebrow">手机预览</span><FileText size={16} /></div><div className="preview-account"><span className="avatar">XB</span><div><strong>我的 X 稿件</strong><span>发布效果预览</span></div></div>{draft.kind === 'long' && draft.title.trim() && <h2>{draft.title.trim()}</h2>}<MarkdownPreview draft={draft} />{draftAssets.map((asset) => <AssetImage key={asset.id} asset={asset} alt="发布效果预览" className="preview-image" width={640} height={420} />)}<p className="quiet-note">预览仅用于检查换行与图片，实际样式以 X 为准。</p></aside>}
+      {!focusMode && (
+        <aside className={`panel editor-preview ${view === 'write' ? 'mobile-hidden' : ''}`}>
+          {view === 'preview' && (
+            <div className="preview-mobile-head between">
+              <button type="button" className="text-button" onClick={() => openView('write')}><ArrowLeft size={15} />返回编辑</button>
+              <button type="button" className="button button-primary button-small" disabled={!draft.body.trim()} onClick={() => onConfirm(draft)}><Send size={14} />确认发布</button>
+            </div>
+          )}
+          <div className="preview-head between">
+            {relatedMaterials.length > 0 ? (
+              <div className="preview-tabs" role="tablist" aria-label="右侧辅助视图">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sideTab === 'preview'}
+                  className={sideTab === 'preview' ? 'selected' : ''}
+                  onClick={() => setSideTab('preview')}
+                >
+                  手机预览
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={sideTab === 'refs'}
+                  className={sideTab === 'refs' ? 'selected' : ''}
+                  onClick={() => setSideTab('refs')}
+                >
+                  参考素材 ({relatedMaterials.length})
+                </button>
+              </div>
+            ) : (
+              <>
+                <span className="eyebrow">手机预览</span>
+                <FileText size={16} />
+              </>
+            )}
+          </div>
+          {showingDesktopRefs ? (
+            <div className="preview-refs-wrap">
+              <ReferenceMaterialsPanel
+                materials={relatedMaterials}
+                draftBody={draft.body}
+                onInsertText={insertAtCursor}
+                onSaveArticle={onSaveMaterialArticle}
+                onToast={onToast}
+              />
+            </div>
+          ) : (
+            <div className="preview-body-wrap">
+              <div className="preview-account"><span className="avatar">XB</span><div><strong>我的 X 稿件</strong><span>发布效果预览</span></div></div>
+              {draft.kind === 'long' && draft.title.trim() && <h2>{draft.title.trim()}</h2>}
+              <MarkdownPreview draft={draft} />
+              {draftAssets.map((asset) => <AssetImage key={asset.id} asset={asset} alt="发布效果预览" className="preview-image" width={640} height={420} />)}
+              <p className="quiet-note">预览仅用于检查换行与图片，实际样式以 X 为准。</p>
+            </div>
+          )}
+          {view === 'preview' && (
+            <div className="preview-mobile-actions between">
+              <span className="muted small">{draft.body.length} 字 · {draft.kind === 'long' ? '长文' : '短帖'}</span>
+              <div className="row">
+                <button type="button" className="button button-small" onClick={() => onCopy(draft)}><Copy size={15} />复制</button>
+                {draft.status === 'ready' && !readyBlock ? (
+                  <span className="tag tag-green"><Check size={13} />已就绪</span>
+                ) : (
+                  <button type="button" className="button button-primary button-small" disabled={Boolean(readyBlock)} onClick={() => void markReady().catch(() => onToast('保存失败，请复制正文备份后重试'))}>标为就绪</button>
+                )}
+              </div>
+            </div>
+          )}
+        </aside>
+      )}
     </div>
-    {draft.assetIds.length > 0 && <p className="editor-retention"><Trash2 size={13} />移除配图只影响当前稿件，已发布记录仍保留原图。</p>}
+    {draft.assetIds.length > 0 && <p className={`editor-retention ${view === 'preview' ? 'mobile-hidden' : ''}`}><Trash2 size={13} />移除配图只影响当前稿件，已发布记录仍保留原图。</p>}
+    {refsOpen && relatedMaterials.length > 0 && (
+      <Modal title={`参考素材与出处 · ${relatedMaterials.length} 条`} onClose={() => setRefsOpen(false)} wide>
+        <ReferenceMaterialsPanel
+          materials={relatedMaterials}
+          draftBody={draft.body}
+          onInsertText={(snippet, toastMessage) => {
+            insertAtCursor(snippet, toastMessage);
+            setRefsOpen(false);
+          }}
+          onSaveArticle={onSaveMaterialArticle}
+          onToast={onToast}
+        />
+      </Modal>
+    )}
     {versionsOpen && (
       <VersionHistoryModal
         draft={draft}

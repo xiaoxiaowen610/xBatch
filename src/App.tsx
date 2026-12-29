@@ -54,7 +54,7 @@ function candidateToMergeItem(candidate: DiscoverCandidate, saved?: Material): M
     discoverId: candidate.id,
     existingMaterialId: saved?.id,
     title: saved?.title || candidate.title,
-    body: saved?.body || `${candidate.summary}\n建议角度：${candidate.angle}`,
+    body: saved?.body || candidate.summary,
     url: saved?.url || candidate.url,
     source: saved?.source || candidate.source,
     author: saved?.author || candidate.author,
@@ -265,7 +265,7 @@ export default function App() {
     const result = await workspace.saveMaterial({
       discoverId: candidate.id,
       title: candidate.title,
-      body: `${candidate.summary}\n创作角度：${candidate.angle}`,
+      body: candidate.summary,
       url: candidate.url,
       source: candidate.source,
       author: candidate.author,
@@ -435,7 +435,7 @@ export default function App() {
               discoverId: candidate.id,
               existingMaterialId: saved?.id,
               title: saved?.title || candidate.title,
-              body: saved?.body || `${candidate.summary}\n创作角度：${candidate.angle}`,
+              body: saved?.body || candidate.summary,
               url: saved?.url || candidate.url,
               source: saved?.source || candidate.source,
               author: saved?.author || candidate.author,
@@ -537,6 +537,10 @@ export default function App() {
             draft={selected}
             assets={workspace.assets}
             relatedMaterials={relatedEditorMaterials}
+            onSaveMaterialArticle={async (material, article) => {
+              const result = await workspace.saveMaterial({ ...material, article });
+              return result.material;
+            }}
             saveState={workspace.saveState}
             online={workspace.online}
             onSave={workspace.saveDraft}

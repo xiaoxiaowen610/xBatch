@@ -135,6 +135,17 @@ export function parseXResearchUrls(multiline: string): { urls: string[]; invalid
   return { urls, invalid };
 }
 
+const GENERIC_ANGLE_LINE = /^(?:创作角度|建议角度|建议创作角度)[：:]\s*/;
+
+export function stripGenericAngleLines(text: string): string {
+  return text
+    .split('\n')
+    .filter((line) => !GENERIC_ANGLE_LINE.test(line.trim()))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export function buildDraftFromMaterials(
   items: Material[],
   options: { topicTitle?: string; personalAddition?: string; now?: Date } = {},
@@ -148,14 +159,16 @@ export function buildDraftFromMaterials(
   const blocks: string[] = [];
   if (multiple) {
     items.forEach((item, index) => {
+      const cleanedBody = stripGenericAngleLines(item.body);
       const lines = [`${index + 1}. ${item.title}`];
-      if (item.body.trim()) lines.push(item.body.trim());
+      if (cleanedBody) lines.push(cleanedBody);
       if (item.xResearch?.unansweredQuestions.trim()) lines.push(`读者追问：${item.xResearch.unansweredQuestions.trim()}`);
       if (item.xResearch?.personalNote.trim()) lines.push(`研究补充：${item.xResearch.personalNote.trim()}`);
       blocks.push(lines.join('\n'));
     });
   } else if (primary) {
-    const lines = [primary.body.trim() || primary.title];
+    const cleanedBody = stripGenericAngleLines(primary.body);
+    const lines = [cleanedBody || primary.title];
     if (primary.xResearch?.unansweredQuestions.trim()) lines.push(`读者还在问：${primary.xResearch.unansweredQuestions.trim()}`);
     if (primary.xResearch?.personalNote.trim()) lines.push(`我的实测补充：${primary.xResearch.personalNote.trim()}`);
     blocks.push(lines.join('\n\n'));

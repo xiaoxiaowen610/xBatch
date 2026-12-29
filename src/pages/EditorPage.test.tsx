@@ -103,4 +103,82 @@ describe('安全渲染', () => {
     expect(preview).toHaveTextContent('<img src=x onerror=alert(1)>');
     expect(preview).toHaveTextContent('<script>alert(2)</script>');
   });
+
+  it('点击预览切换到独立预览页，点返回编辑切回撰写页', () => {
+    const { container } = renderEditor(makeDraft({ title: '测试标题', body: '预览正文内容' }));
+    const paper = container.querySelector('.editor-paper')!;
+    const preview = container.querySelector('.editor-preview')!;
+    expect(paper).not.toHaveClass('mobile-hidden');
+    expect(preview).toHaveClass('mobile-hidden');
+
+    fireEvent.click(screen.getByRole('button', { name: '预览' }));
+    expect(paper).toHaveClass('mobile-hidden');
+    expect(preview).not.toHaveClass('mobile-hidden');
+    expect(screen.getByRole('button', { name: '返回编辑' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '返回编辑' }));
+    expect(paper).not.toHaveClass('mobile-hidden');
+    expect(preview).toHaveClass('mobile-hidden');
+  });
+
+  it('参考素材从正文区移到独立抽屉与侧栏，支持展开详情、清理泛化角度并按需插入骨架', async () => {
+    const draft = makeDraft({ title: '效率工具', body: '我的第一段判断' });
+    const material = {
+      id: 'mat-1',
+      title: 'You Had No Taste Before AI',
+      body: 'HN 飙升讨论 · 33 赞 / 16 评论\n创作角度：提炼文章核心观点，结合 HN 评论区的高赞反例写出自己的工程判断。',
+      url: 'https://matthewsanabria.com/posts/you-had-no-taste-before-ai/',
+      normalizedUrl: 'https://matthewsanabria.com/posts/you-had-no-taste-before-ai',
+      source: 'Hacker News',
+      author: 'karakoram',
+      category: 'idea' as const,
+      topicTag: '效率工具',
+      assetIds: [],
+      createdAt: '2026-12-27T00:00:00.000Z',
+      updatedAt: '2026-12-27T00:00:00.000Z',
+    };
+    const onSave = vi.fn(async (next: Draft) => next);
+    const onSaveArticle = vi.fn(async (mat, article) => ({ ...mat, article }));
+    const { container } = render(
+      <EditorPage
+        draft={draft}
+        assets={[]}
+        relatedMaterials={[material]}
+        onSaveMaterialArticle={onSaveArticle}
+        saveState="local"
+        online
+        onSave={onSave}
+        onCopy={vi.fn()}
+        onBack={vi.fn()}
+        onNew={vi.fn()}
+        onConfirm={vi.fn()}
+        onToast={vi.fn()}
+      />,
+    );
+
+    // 正文输入区下不再平铺杂乱的同题参考素材块
+    expect(container.querySelector('.editor-references')).toBeNull();
+
+    // 移动端入口：点击「素材 (1)」弹出详情抽屉，单条默认展开且自动过滤泛化创作角度
+    fireEvent.click(screen.getByRole('button', { name: '素材 (1)' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('You Had No Taste Before AI');
+    expect(dialog).toHaveTextContent('HN 飙升讨论 · 33 赞 / 16 评论');
+    expect(dialog).not.toHaveTextContent('创作角度：');
+
+    // 支持手贴摘录并保存
+    fireEvent.click(screen.getByRole('button', { name: '手贴摘录' }));
+    fireEvent.change(screen.getByLabelText('手动摘录 You Had No Taste Before AI'), {
+      target: { value: '品味来自于反复做过真实取舍，而不是靠提示词堆砌。' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '保存摘录' }));
+    await waitFor(() => expect(onSaveArticle).toHaveBeenCalledTimes(1));
+
+    // 点击可选切入骨架，将其插入正文并收起抽屉
+    fireEvent.click(screen.getByRole('button', { name: /观点拆解/ }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByLabelText('稿件正文')).toHaveValue(
+      '我的第一段判断\n\n核心判断：\n原文最值得关注的点：\n我的补充 / 反例：',
+    );
+  });
 });

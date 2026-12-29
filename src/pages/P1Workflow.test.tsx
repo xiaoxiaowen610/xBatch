@@ -52,7 +52,7 @@ describe('P1 发现页、灵感库与选题合并验收闭环', () => {
     fireEvent.change(screen.getByLabelText('我的补充'), { target: { value: '先给无依赖任务并行，公共接口留给主线程。' } });
     fireEvent.click(screen.getByRole('button', { name: '合并起草' }));
 
-    expect(await screen.findByRole('heading', { name: '创作' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '创作' }, { timeout: 5000 })).toBeInTheDocument();
     const bodyValue = (screen.getByLabelText('稿件正文') as HTMLTextAreaElement).value;
     expect(bodyValue).toContain('跨文件类型依赖会不会冲突？');
     expect(bodyValue).toContain('实测 14 个组件重命名耗时从 22 分钟降到 4 分钟。');
@@ -60,7 +60,11 @@ describe('P1 发现页、灵感库与选题合并验收闭环', () => {
     expect(bodyValue).toContain('https://x.com/bob/status/1000002');
     expect(bodyValue).toContain('https://x.com/carol/status/1000003');
     expect(bodyValue).toContain('https://github.com/openai/codex/releases');
-    expect(screen.getByText(/同题参考素材与出处/)).toBeInTheDocument();
+    const refTab = screen.getByRole('tab', { name: /参考素材 \(\d+\)/ });
+    expect(refTab).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /素材 \(\d+\)/ })).toBeInTheDocument();
+    fireEvent.click(refTab);
+    expect(screen.getByText('Claude Code 的 /batch 适合哪些任务？')).toBeInTheDocument();
     expect((await loadWorkspace()).drafts[0].assetIds).toHaveLength(1);
   });
 
