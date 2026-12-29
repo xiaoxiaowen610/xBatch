@@ -38,6 +38,7 @@ import { InterestSettings, RecommendationPanel } from '../components/Recommendat
 import { TopicBriefsView } from '../components/TopicBriefsView';
 import { XLogo } from '../components/XLogo';
 import { SOURCE_DEFS, useDiscoveryFeeds } from '../hooks/useDiscoveryFeeds';
+import { buildLocalBriefsFromCandidates } from '../lib/localTopicBriefs';
 import {
   loadTopicBriefs,
   SAMPLE_TOPIC_BRIEFS,
@@ -349,6 +350,23 @@ export function DiscoverPage({
     () => new Set(settings.blockedAuthors.map((item) => item.trim().toLowerCase()).filter(Boolean)),
     [settings.blockedAuthors],
   );
+
+  const localLiveBriefs = useMemo(
+    () => (briefState.status === 'live' ? [] : buildLocalBriefsFromCandidates(livePool, mutedSet, blockedSet)),
+    [briefState.status, livePool, mutedSet, blockedSet],
+  );
+
+  const effectiveBriefState = useMemo<TopicBriefLoadResult>(() => {
+    if (briefState.status === 'live' && briefState.briefs.length > 0) return briefState;
+    if (localLiveBriefs.length > 0) {
+      return {
+        status: 'local_live',
+        briefs: localLiveBriefs,
+        generatedAt: latestFetchTime ? new Date(latestFetchTime).toISOString() : undefined,
+      };
+    }
+    return briefState;
+  }, [briefState, localLiveBriefs, latestFetchTime]);
 
   const trendState = sourceStates.trend_snapshot;
   const canShowTrends = !useSeedView && !trendState.paused;
@@ -721,10 +739,13 @@ export function DiscoverPage({
 
       {discoverMode === 'briefs' ? (
         <TopicBriefsView
-          state={briefState}
-          loading={briefsLoading}
+          state={effectiveBriefState}
+          loading={briefsLoading || updating}
           materials={materials}
-          onRefresh={() => void refreshBriefs(true)}
+          onRefresh={() => {
+            void refreshBriefs(true);
+            if (briefState.status !== 'live' && loaded) updateFeed('all');
+          }}
           onDraftBrief={async (brief, angleIndex) => {
             if (onDraftBrief) {
               await onDraftBrief(brief, angleIndex);

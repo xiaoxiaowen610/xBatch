@@ -50,7 +50,7 @@ export interface TopicBriefSnapshot {
 }
 
 export interface TopicBriefLoadResult {
-  status: 'live' | 'unconfigured' | 'unavailable';
+  status: 'live' | 'local_live' | 'unconfigured' | 'unavailable';
   briefs: TopicBrief[];
   generatedAt?: string;
   model?: string;
@@ -58,7 +58,7 @@ export interface TopicBriefLoadResult {
 }
 
 const VALID_CATEGORIES = new Set<string>(BRIEF_CATEGORIES);
-const MAX_BRIEFS = 30;
+const MAX_BRIEFS = 40;
 const RAW_BRIEFS_URL = 'https://raw.githubusercontent.com/xiaoxiaowen610/xBatch/trend-data/briefs.json';
 const API_BRIEFS_URL = 'https://api.github.com/repos/xiaoxiaowen610/xBatch/contents/briefs.json?ref=trend-data';
 
@@ -284,6 +284,76 @@ export const SAMPLE_TOPIC_BRIEFS: TopicBrief[] = [
       { title: 'GitHub Education Pack & Free Tier Benchmarks', source: 'GitHub', url: 'https://education.github.com/pack', metricLabel: '福利核验' },
     ],
     heatScore: 84,
+    updatedAt: '2026-12-29T08:00:00.000Z',
+  },
+  {
+    id: 'sample-tool-teardown',
+    category: '工具拆解',
+    title: '轻量 CLI 工具替代重型 IDE 插件：本地 AI 辅助提速拆解',
+    oneLiner: '越来越多独立开发者把高频 AI 动作做成单文件 CLI，启动速度与可控性远胜重插件。',
+    recommendReason: '工具拆解帖只要给出“旧痛点 → 3 步最小跑通 → 适用边界”，收藏转发表现很稳。',
+    commonViews: [
+      'CLI 组合 Unix 管道更容易复现与自动化',
+      '少依赖的轻量工具在老机器和远程 SSH 环境里体验更好',
+    ],
+    missingAngles: [
+      {
+        angle: '大多数安利只贴 GitHub 链接，缺少和现有工具的真实耗时对比',
+        starter: '最近把日常高频的 3 个 AI 动作从重插件换成了轻量 CLI，体感差别比想象大：\n\n',
+      },
+    ],
+    suggestedKind: 'short',
+    sources: [
+      { title: 'GitHub Trending AI CLI Tools', source: 'GitHub', url: 'https://github.com/trending', metricLabel: 'GitHub 热榜' },
+    ],
+    heatScore: 86,
+    updatedAt: '2026-12-29T08:00:00.000Z',
+  },
+  {
+    id: 'sample-deep-insight',
+    category: '深度认知',
+    title: '模型能力趋同之后，个人 AI 产品的真正壁垒转向“工作流记忆”',
+    oneLiner: '单次对话质量差距在缩小，谁能持续沉淀用户习惯、偏好与历史上下文，谁才留得住人。',
+    recommendReason: '认知判断类内容适合承接热点后的冷静复盘，容易吸引同频独立开发者和产品人深度讨论。',
+    commonViews: [
+      '单纯套壳聊天框已经没有溢价空间',
+      '工作流闭环和垂直数据才是长期护城河',
+    ],
+    missingAngles: [
+      {
+        angle: '用自己做小工具的真实留存案例，讲清“工作流记忆”具体落在哪 2 个字段上',
+        starter: '折腾半年 AI 工具，越来越确定一件事：模型本身正在水电化，真正留住用户的是「工作流记忆」。\n\n拆开看其实就 2 个点：\n\n',
+      },
+    ],
+    suggestedKind: 'short',
+    sources: [
+      { title: 'AI Workflow Moats Discussion', source: 'HN', url: 'https://news.ycombinator.com/', metricLabel: '社区热议' },
+    ],
+    heatScore: 85,
+    updatedAt: '2026-12-29T08:00:00.000Z',
+  },
+  {
+    id: 'sample-longform',
+    category: '长文内容',
+    title: '个人开发者打造「每日 AI 选题到发布」半自动流水线全复盘',
+    oneLiner: '从多源抓取、聚类过滤、灵感批注到 X 发布与复盘，拆解如何把日均运营压缩到 30 分钟内。',
+    recommendReason: '长文/串推最适合做个人主页置顶代表作，读者能直接拿来复刻整套流程。',
+    commonViews: [
+      '全自动 AI 代发账号很难建立个人信任感',
+      'AI 负责信息聚合与初筛、人负责观点与实测是最稳的分工',
+    ],
+    missingAngles: [
+      {
+        angle: '公开每一环的真实耗时、踩过的坑和最终保留下来的极简步骤',
+        starter: '很多做 AI 内容的朋友每天光刷资讯就花掉 2 小时，真要下笔却大脑空白。\n\n分享我把「选题 → 拆解 → 起稿 → 发布」压缩到每天 30 分钟的完整流程：\n\n',
+      },
+    ],
+    suggestedKind: 'long',
+    outline: ['为什么纯刷信息流反而写不出东西', '7 栏目聚类过滤的真实取舍', '从切入角度到成稿发布的 3 步极简动作'],
+    sources: [
+      { title: 'Creator Workflow Automation Notes', source: 'X', url: 'https://x.com/', metricLabel: '长文范例' },
+    ],
+    heatScore: 87,
     updatedAt: '2026-12-29T08:00:00.000Z',
   },
 ];

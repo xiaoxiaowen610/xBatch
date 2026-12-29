@@ -70,11 +70,17 @@ export function TopicBriefsView({
           <Sparkles size={14} className="briefs-spark" />
           {state.status === 'live' ? (
             <span>
-              AI 定时聚合并拆解 · {updatedLabel ? `${updatedLabel} 更新` : '最新批次'}
+              AI 定时聚合并拆解 · 共 {state.briefs.length} 条
+              {updatedLabel ? ` · ${updatedLabel} 更新` : ''}
               {state.model ? ` · ${state.model}` : ''}
             </span>
+          ) : state.status === 'local_live' ? (
+            <span>
+              实时多源自动归类 · 共 {state.briefs.length} 条
+              {updatedLabel ? ` · ${updatedLabel} 更新` : ''}
+            </span>
           ) : (
-            <span>示例中文选题简报（配置 LLM Key 后每 2 小时自动更新）</span>
+            <span>正在拉取实时信源 · 当前展示 7 栏目示例</span>
           )}
         </div>
         <div className="row">
@@ -88,13 +94,25 @@ export function TopicBriefsView({
         </div>
       </div>
 
+      {state.status === 'local_live' && (
+        <details className="briefs-setup-compact">
+          <summary>
+            <Lightbulb size={14} />
+            <span>想把英文原帖也自动翻译并由 AI 深度提炼共同观点/盲区？查看 1 分钟配置方式</span>
+          </summary>
+          <p>
+            在 GitHub 仓库 <code>Settings → Secrets → Actions</code> 添加 <code>LLM_API_KEY</code>（默认支持 DeepSeek，也可在 Variables 配 <code>LLM_PROVIDER=gemini</code> / <code>LLM_MODEL</code>），随后手动点一次 <code>Refresh rising topics</code> 工作流即可自动生成 AI 深度中文选题包。
+          </p>
+        </details>
+      )}
+
       {state.status === 'unconfigured' && (
         <div className="briefs-setup-banner" role="note">
           <Lightbulb size={16} />
           <div>
-            <strong>开启自动中文拆解只需一步</strong>
+            <strong>开启 AI 自动深度拆解只需一步</strong>
             <p>
-              在 GitHub 仓库 <code>Settings → Secrets → Actions</code> 添加 <code>LLM_API_KEY</code>（默认支持 DeepSeek，也可配 <code>LLM_BASE_URL</code> / <code>LLM_MODEL</code> 用 Gemini 或 OpenAI），两小时任务会自动把全网信源加工成下面的中文选题包。
+              实时信源拉取后会先自动归类到下方 7 个栏目；在 GitHub 仓库 <code>Settings → Secrets → Actions</code> 添加 <code>LLM_API_KEY</code> 后，每 2 小时会自动用大模型翻译并提炼更深度的中文选题包。
             </p>
           </div>
         </div>

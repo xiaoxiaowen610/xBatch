@@ -172,7 +172,7 @@ export async function gatherExtraPublicItems(request: typeof fetch = fetch, now 
   return items;
 }
 
-function dedupeRawItems(rawItems: RawFeedItem[], max = 55): RawFeedItem[] {
+function dedupeRawItems(rawItems: RawFeedItem[], max = 75): RawFeedItem[] {
   const seen = new Set<string>();
   const out: RawFeedItem[] = [];
   for (const item of rawItems) {
@@ -197,7 +197,7 @@ function buildLlmPrompt(items: RawFeedItem[]): { system: string; user: string } 
     '1. 合并同题：聊同一事件或同一工具的多条原始线索必须归并到同一个选题包，通过 sourceIndexes 引用它们的编号，绝不编造链接。',
     '2. 100% 简体中文输出：把英文标题和核心信息自然翻译并提炼成中文 X 读者一眼看懂的选题标题。',
     '3. 拒绝空泛套话：recommendReason 必须讲清“为什么现在值得写、打中什么痛点、热度在哪”；commonViews 列出 2-3 条现有文章都在重复的共同观点；missingAngles 列出 1-2 条现有文章都没讲透的真实盲区/差异化切入点，并给每条配一段可直接放进草稿开头、自然口语化的 starter（不要写“本文将介绍”这种 AI 套话）。',
-    '4. 优先挑出高价值选题：优先覆盖 Agent、提示词、热点解读、工具拆解、深度认知、羊毛福利（免费额度/VPS/学生包/Token）和值得写长文的大题；普通小工具若无亮点直接忽略。',
+    '4. 均衡覆盖全部 7 个栏目：优先覆盖 Agent、提示词、热点解读、工具拆解、深度认知、羊毛福利（免费额度/VPS/学生包/Token）和值得写长文的大题；有相关线索的栏目尽量产出 2-4 条，避免集中在单一栏目。',
     '5. 严格返回 JSON 对象，不要输出任何额外解释或 markdown 代码块外文字，结构为：',
     '{"briefs":[{"id":"short-slug","category":"Agent","title":"中文选题标题","oneLiner":"一句话判断","recommendReason":"详细推荐理由","commonViews":["共同观点1","共同观点2"],"missingAngles":[{"angle":"缺失观点或切入盲区","starter":"可直接作为首段的口语化开头\\n\\n"}],"suggestedKind":"short","outline":["可选长文要点1","要点2"],"sourceIndexes":[1,4],"heatScore":88}]}',
   ].join('\n');
@@ -206,7 +206,7 @@ function buildLlmPrompt(items: RawFeedItem[]): { system: string; user: string } 
     .map((item, i) => `[${i + 1}] (${item.source}${item.author ? ` · ${item.author}` : ''}${item.metricLabel ? ` · ${item.metricLabel}` : ''}) ${item.title}${item.summary ? ` | ${item.summary}` : ''}`)
     .join('\n');
 
-  const user = `请从下面 ${items.length} 条最新原始线索中，聚合并加工出 10 到 16 个高质量中文选题包（优先覆盖尽可能多的不同栏目）：\n\n${catalog}`;
+  const user = `请从下面 ${items.length} 条最新原始线索中，聚合并加工出 16 到 24 个高质量中文选题包（尽量覆盖全部 7 个栏目，有相关线索的栏目至少产出 2 条）：\n\n${catalog}`;
   return { system, user };
 }
 
@@ -242,9 +242,9 @@ async function callLlm(
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: prompt.system }] },
         contents: [{ role: 'user', parts: [{ text: prompt.user }] }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0.3 },
+        generationConfig: { responseMimeType: 'application/json', temperature: 0.3, maxOutputTokens: 8192 },
       }),
-      signal: AbortSignal.timeout(60_000),
+      signal: AbortSignal.timeout(90_000),
     });
     if (!res.ok) throw new Error(`Gemini HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const data = await res.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
@@ -264,13 +264,14 @@ async function callLlm(
     body: JSON.stringify({
       model,
       temperature: 0.3,
+      max_tokens: 8192,
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: prompt.system },
         { role: 'user', content: prompt.user },
       ],
     }),
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(90_000),
   });
   if (!res.ok) throw new Error(`LLM HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const data = await res.json() as { choices?: { message?: { content?: string } }[] };
@@ -349,7 +350,7 @@ export async function generateBriefs(options: {
   const request = options.request ?? fetch;
   const now = options.now ?? new Date();
   const extra = options.extraItems ?? await gatherExtraPublicItems(request, now);
-  const combined = dedupeRawItems([...extractItemsFromTrends(options.trendSnapshot), ...extra], 55);
+  const combined = dedupeRawItems([...extractItemsFromTrends(options.trendSnapshot), ...extra], 75);
   if (!combined.length) throw new Error('No raw items available to build topic briefs.');
   const prompt = buildLlmPrompt(combined);
   const { content, model } = await callLlm(prompt, options.llm, request);

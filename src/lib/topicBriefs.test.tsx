@@ -9,6 +9,8 @@ import {
   parseTopicBriefSnapshot,
   SAMPLE_TOPIC_BRIEFS,
 } from './topicBriefs';
+import { buildLocalBriefsFromCandidates } from './localTopicBriefs';
+import { SEED_DISCOVER_CANDIDATES } from './discover';
 import { mapLlmBriefs, generateBriefs, type RawFeedItem } from '../../scripts/generate-briefs.mts';
 import { DiscoverPage } from '../pages/DiscoverPage';
 
@@ -84,11 +86,33 @@ describe('topicBriefs 数据模型与工具函数', () => {
     expect(mat.relatedSources).toHaveLength(1);
   });
 
-  it('远端 briefs.json 404 时降级为示例简报并给出配置指引', async () => {
+  it('远端 briefs.json 404 时降级为示例简报并覆盖全部 7 个栏目', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('Not Found', { status: 404 })));
     const result = await loadTopicBriefs();
     expect(result.status).toBe('unconfigured');
     expect(result.briefs.length).toBe(SAMPLE_TOPIC_BRIEFS.length);
+    expect(new Set(result.briefs.map(b => b.category)).size).toBe(7);
+  });
+
+  it('未配 LLM Key 时可从实时多源候选自动合成多栏目中文简报并限制 ProductHunt 占比', () => {
+    const phExtra = Array.from({ length: 6 }, (_, i) => ({
+      ...SEED_DISCOVER_CANDIDATES[0],
+      id: `ph-${i}`,
+      eventId: `ph-ev-${i}`,
+      source: 'ProductHunt' as const,
+      title: `Random PH Launch #${i}`,
+      url: `https://www.producthunt.com/posts/demo-${i}`,
+      normalizedUrl: `https://www.producthunt.com/posts/demo-${i}`,
+    }));
+    const briefs = buildLocalBriefsFromCandidates([...SEED_DISCOVER_CANDIDATES, ...phExtra]);
+    expect(briefs.length).toBeGreaterThanOrEqual(8);
+    expect(briefs.filter(b => b.sources[0]?.source === 'ProductHunt').length).toBeLessThanOrEqual(3);
+    expect(new Set(briefs.map(b => b.category)).size).toBeGreaterThanOrEqual(4);
+    for (const brief of briefs) {
+      expect(brief.recommendReason.length).toBeGreaterThan(10);
+      expect(brief.missingAngles.length).toBeGreaterThanOrEqual(1);
+      expect(brief.sources.length).toBeGreaterThanOrEqual(1);
+    }
   });
 });
 
