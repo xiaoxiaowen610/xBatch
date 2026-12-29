@@ -47,7 +47,7 @@ interface IdeasPageProps {
   onOpenMerge: (items: Material[]) => void;
   onOpenTopicResearch?: (params: { topicTitle: string; items: Material[] }) => void;
   onOpenAi?: (items: Material[]) => void;
-  onExtractArticle?: (material: Material) => void;
+  onExtractArticle?: (material: Material, preview?: boolean) => void;
   onToast: (message: string) => void;
 }
 
@@ -422,7 +422,11 @@ export function IdeasPage({
                     <span className={`material-token ${tone}`}>
                       <Icon size={13} />{label}
                     </span>
-                    {material.url ? (
+                    {material.url && onExtractArticle ? (
+                      <button className="origin-link" type="button" onClick={() => onExtractArticle(material, true)}>
+                        {material.author || material.source || '查看原文'} <BookOpen size={12} />
+                      </button>
+                    ) : material.url ? (
                       <a
                         href={material.url}
                         target="_blank"

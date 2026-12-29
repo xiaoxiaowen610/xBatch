@@ -79,7 +79,7 @@ interface DiscoverPageProps {
   onToggleMute: (candidateId: string) => Promise<boolean>;
   onCollectCandidate: (candidate: DiscoverCandidate) => Promise<Material>;
   onNote?: (candidate: DiscoverCandidate) => void;
-  onExtractArticle?: (candidate: DiscoverCandidate, saved?: Material) => void;
+  onExtractArticle?: (candidate: DiscoverCandidate, saved?: Material, preview?: boolean) => void;
   onOpenXResearch: (candidate: DiscoverCandidate, saved?: Material) => void;
   onDraftCandidate: (candidate: DiscoverCandidate, saved?: Material) => Promise<void>;
   onOpenMerge: (candidates: DiscoverCandidate[]) => void;
@@ -937,15 +937,16 @@ export function DiscoverPage({
                         {saved ? <BookmarkCheck size={15} /> : <Bookmark size={15} />}
                         {saved ? '已收藏' : '收藏'}
                       </button>
-                      <a
-                        href={candidate.url}
-                        onClick={() => visit(candidate)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="row discover-ext-link"
-                      >
-                        原文 <ExternalLink size={13} />
-                      </a>
+                      {onExtractArticle ? (
+                        <button type="button" className="row discover-ext-link" onClick={() => {
+                          lockBatch();
+                          visit(candidate);
+                          onExtractArticle(candidate, saved, true);
+                        }}>原文 <BookOpen size={13} /></button>
+                      ) : (
+                        <a href={candidate.url} onClick={() => visit(candidate)} target="_blank"
+                          rel="noopener noreferrer" className="row discover-ext-link">原文 <ExternalLink size={13} /></a>
+                      )}
                       {onExtractArticle && (
                         <button
                           type="button"
@@ -1091,6 +1092,19 @@ export function DiscoverPage({
                 </span>
               </div>
               <h2>{detailCandidate.title}</h2>
+              <div className="row reader-entries">
+                {onExtractArticle ? <>
+                  <button type="button" className="button button-small button-soft-blue"
+                    onClick={() => onExtractArticle(detailCandidate, saved, true)}>
+                    <BookOpen size={15} />查看原文
+                  </button>
+                  <button type="button" className="button button-small" onClick={() => onExtractArticle(detailCandidate, saved)}>
+                    {saved?.article ? '查看正文' : '提取正文'}
+                  </button>
+                </> : <a className="button button-small" href={detailCandidate.url} target="_blank" rel="noopener noreferrer">
+                  查看原文 <ExternalLink size={14} />
+                </a>}
+              </div>
               <p className="discover-detail-body">{detailCandidate.excerpt || detailCandidate.summary}</p>
 
               <RecommendationPanel item={detailCandidate} />
@@ -1153,19 +1167,6 @@ export function DiscoverPage({
 
               <div className="modal-actions between wrap-row">
                 <div className="row wrap-row">
-                  <a
-                    href={detailCandidate.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="button button-ghost"
-                  >
-                    查看原文 <ExternalLink size={14} />
-                  </a>
-                  {onExtractArticle && (
-                    <button type="button" className="button button-small" onClick={() => {
-                      onExtractArticle(detailCandidate, saved);
-                    }}>{saved?.article ? '查看正文' : '提取正文'}</button>
-                  )}
                   {!useSeedView && !mutedSet.has(detailCandidate.id) && (
                     <button type="button" className="button button-ghost" onClick={async () => {
                       if (!await onToggleMute(detailCandidate.id)) return;

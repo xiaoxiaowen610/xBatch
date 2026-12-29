@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react';
 import { ArrowLeft, Bold, BookOpen, Check, Cloud, Code2, Copy, Eye, FileText, Heading2, ImagePlus, Link2, List, Maximize2, Minimize2, Plus, Trash2, X } from 'lucide-react';
 import { AssetDownload } from '../components/AssetDownload';
 import { AssetImage } from '../components/AssetImage';
@@ -9,7 +9,7 @@ import { ReferenceMaterialsPanel } from '../components/ReferenceMaterialsPanel';
 import { SaveStatus } from '../components/Shell';
 import { VersionHistoryModal } from '../components/VersionHistoryModal';
 import { WritingTools } from '../components/WritingTools';
-import { plainText } from '../lib/drafts';
+import { MarkdownPreview } from '../components/MarkdownPreview';
 import { buildBlogMarkdownExport } from '../lib/longform';
 import { saveDraftVersion } from '../lib/versions';
 import type { Asset, Draft, Material, SaveState } from '../types';
@@ -31,35 +31,6 @@ interface EditorPageProps {
   onOpenX?: (draft: Draft) => void | false;
   onConfirm: (draft: Draft) => void;
   onToast: (message: string) => void;
-}
-
-function MarkdownPreview({ draft }: { draft: Draft }) {
-  const nodes: ReactNode[] = [];
-  const lines = draft.body.split('\n');
-  let index = 0;
-  while (index < lines.length) {
-    const line = lines[index];
-    if (line.trim().startsWith('```')) {
-      const codeLines: string[] = [];
-      index += 1;
-      while (index < lines.length && !lines[index].trim().startsWith('```')) {
-        codeLines.push(lines[index]);
-        index += 1;
-      }
-      nodes.push(<pre key={`code-${index}`} className="preview-code"><code>{codeLines.join('\n')}</code></pre>);
-      index += 1;
-      continue;
-    }
-    if (/^#{1,6}\s/.test(line)) {
-      nodes.push(<h3 key={index}>{line.replace(/^#{1,6}\s+/, '')}</h3>);
-    } else if (/^-\s/.test(line)) {
-      nodes.push(<div className="preview-list-item" key={index}>• {line.replace(/^-\s+/, '')}</div>);
-    } else {
-      nodes.push(<p key={index}>{plainText(line) || ' '}</p>);
-    }
-    index += 1;
-  }
-  return <div className="markdown-preview">{nodes}</div>;
 }
 
 function sameDraftContent(a: Draft, b: Draft) {
@@ -335,7 +306,7 @@ export function EditorPage({ draft: initialDraft, assets, relatedMaterials = [],
             <div className="preview-body-wrap">
               <div className="preview-account"><span className="avatar">XB</span><div><strong>我的 X 稿件</strong><span>发布效果预览</span></div></div>
               {draft.kind === 'long' && draft.title.trim() && <h2>{draft.title.trim()}</h2>}
-              <MarkdownPreview draft={draft} />
+              <MarkdownPreview body={draft.body} />
               {draftAssets.map((asset) => <AssetImage key={asset.id} asset={asset} alt="发布效果预览" className="preview-image" width={640} height={420} />)}
               <p className="quiet-note">预览仅用于检查换行与图片，实际样式以 X 为准。</p>
             </div>

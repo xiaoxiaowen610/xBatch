@@ -121,7 +121,12 @@ export default function App() {
   const [newTopicTitle, setNewTopicTitle] = useState('');
   const [newTopicSummary, setNewTopicSummary] = useState('');
   const [xResearchTarget, setXResearchTarget] = useState<XResearchTarget | null>(null);
-  const [articleSource, setArticleSource] = useState<MergeableSourceItem | null>(null);
+  const [reading, setReading] = useState<{
+    item: MergeableSourceItem;
+    preview?: boolean;
+    candidate?: DiscoverCandidate;
+  } | null>(null);
+  const articleSource = reading?.item;
   const [aiContext, setAiContext] = useState<(AiDraftContext & { personalAddition?: string }) | null>(null);
   const [mergeItems, setMergeItems] = useState<MergeableSourceItem[] | null>(null);
   const [topicResearchState, setTopicResearchState] = useState<{
@@ -479,7 +484,9 @@ export default function App() {
             onToggleMute={workspace.toggleMuteDiscover}
             onCollectCandidate={handleCollectCandidate}
             onNote={candidate => setNote(candidate)}
-            onExtractArticle={(candidate, saved) => setArticleSource(candidateToMergeItem(candidate, saved))}
+            onExtractArticle={(candidate, saved, preview) => setReading({
+              item: candidateToMergeItem(candidate, saved), preview, candidate,
+            })}
             onOpenXResearch={(candidate, saved) =>
               setXResearchTarget({
                 discoverId: candidate.id,
@@ -535,7 +542,7 @@ export default function App() {
             drafts={workspace.drafts}
             publications={workspace.publications}
             onQuickCapture={(topicTitle) => setCaptureState({ mode: 'capture', topicTitle })}
-            onExtractArticle={material => setArticleSource(materialToMergeItem(material))}
+            onExtractArticle={(material, preview) => setReading({ item: materialToMergeItem(material), preview })}
             onOpenAi={items => setAiContext({ items: items.map(materialToMergeItem), topicTitle: items[0]?.topicTag || '' })}
             onEditMaterial={(material) => setCaptureState({ mode: 'capture', material })}
             onDeleteMaterial={workspace.deleteMaterial}
@@ -845,8 +852,11 @@ export default function App() {
     )}
     {articleSource && (
       <ArticleModal
+        key={articleSource.key}
         source={articleSource}
-        onClose={() => setArticleSource(null)}
+        preview={reading.preview}
+        onNote={reading.candidate ? () => setNote(reading.candidate ?? null) : undefined}
+        onClose={() => setReading(null)}
         onSave={async article => {
           const { key: _key, existingMaterialId, ...item } = articleSource;
           const existing = workspace.materials.find(m => m.id === existingMaterialId ||
@@ -859,8 +869,9 @@ export default function App() {
           return result.material;
         }}
         onWrite={material => {
-          setAiContext({ items: [material ? materialToMergeItem(material) : articleSource], topicTitle: articleSource.title });
-          setArticleSource(null);
+          const current = workspace.materials.find(item => item.id === (material?.id || articleSource.existingMaterialId)) ?? material;
+          setAiContext({ items: [current ? materialToMergeItem(current) : articleSource], topicTitle: articleSource.title });
+          setReading(null);
         }}
       />
     )}

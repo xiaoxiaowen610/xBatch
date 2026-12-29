@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ExternalLink, RefreshCw, Save } from 'lucide-react';
-import { extractArticle } from '../lib/article';
+import { extractArticle, readingTarget } from '../lib/article';
+import { PasteButton } from './CaptureNote';
+import { MarkdownPreview } from './MarkdownPreview';
 import { formatDateTime } from '../lib/format';
 import { X_METRICS, xMetricKeys, xPostId } from '../lib/fxTwitter';
 import type { Material, XPost } from '../types';
@@ -11,9 +13,24 @@ type Article = NonNullable<Material['article']>;
 
 interface Props {
   source: MergeableSourceItem;
+  preview?: boolean;
+  onNote?: () => void;
   onSave: (article: Article) => Promise<Material>;
   onWrite: (material?: Material) => void;
   onClose: () => void;
+}
+
+function safeExternalUrl(raw: string) {
+  try {
+    const url = new URL(raw);
+    if (!url.username && !url.password && /^https?:$/.test(url.protocol)) return url.href;
+  } catch { /* No valid link to open. */ }
+}
+
+// Hide README badges in the reading view. Keep the original Markdown for saving.
+function cleanReadme(text: string) {
+  return text.replace(/<img\b[^>]*>/gi, '').replace(/<\/?(?:p|a|picture|source|br|div|h[1-6])\b[^>]*>/gi, '')
+    .replace(/\[?!\[[^\]\n]*\]\([^\n)]*\)(?:\]\([^\n)]*\))?/g, '').replace(/\n{3,}/g, '\n\n').trim() || text;
 }
 
 function PostDetails({ post, sample }: { post: XPost; sample: boolean }) {
@@ -50,7 +67,15 @@ function PostDetails({ post, sample }: { post: XPost; sample: boolean }) {
   </section>;
 }
 
-export function ArticleModal({ source, onSave, onWrite, onClose }: Props) {
+export function ArticleModal({ source, preview = false, onNote, onSave, onWrite, onClose }: Props) {
+  const [reading, setReading] = useState(preview);
+  const [postLink, setPostLink] = useState('');
+  const target = readingTarget(source.url, source);
+  const isX = target?.kind === 'x';
+  const needsPost = isX && !target.id;
+  const canFrame = target?.kind === 'web' && target.url.origin !== window.location.origin;
+  const showFrame = reading && canFrame;
+  const bodyRef = useRef<HTMLDivElement>(null);
   const [article, setArticle] = useState<Article>(source.article || {
     title: source.title, markdown: '', url: source.url, fetchedAt: '',
   });
@@ -60,6 +85,7 @@ export function ArticleModal({ source, onSave, onWrite, onClose }: Props) {
   const [error, setError] = useState('');
   const started = useRef(false);
   const active = useRef(true);
+  const request = useRef<AbortController | null>(null);
 
   async function store(next: Article) {
     setBusy('save');
@@ -80,11 +106,15 @@ export function ArticleModal({ source, onSave, onWrite, onClose }: Props) {
     } finally { setBusy(null); }
   }
 
-  async function read(first: boolean, metricsOnly = false) {
+  async function read(first: boolean, metricsOnly = false, override?: string) {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
     setBusy('fetch');
     setError('');
     try {
-      const result = await extractArticle(source.url, { article, relatedSources: source.relatedSources });
+      const link = override || (needsPost && article.xPost ? article.url : source.url);
+      const result = await extractArticle(link, { article, relatedSources: source.relatedSources }, controller.signal);
       if (!active.current) return;
       let next = result;
       if (metricsOnly) {
@@ -95,51 +125,140 @@ export function ArticleModal({ source, onSave, onWrite, onClose }: Props) {
       setChanged(true);
       if (first || metricsOnly) await store(next);
     } catch (e) {
-      setError(e instanceof Error ? e.message : '提取失败，可以手动粘贴摘录。');
-    } finally { if (active.current) setBusy(null); }
+      if (active.current) setError(e instanceof Error ? e.message : '提取失败，可以手动粘贴摘录。');
+    } finally {
+      request.current = null;
+      if (active.current) setBusy(null);
+    }
   }
 
   useEffect(() => {
     active.current = true;
-    if (!source.article && !started.current) {
+    if (!source.article && !showFrame && target && !needsPost && !started.current) {
       started.current = true;
-      void read(true);
+      void read(!preview);
     }
     return () => { active.current = false; };
   }, []);
 
   const persisted = saved?.article || source.article;
   const post = article.xPost;
-  const isX = post || xPostId(source.url) || source.relatedSources?.some(s => s.source === 'X' && xPostId(s.url));
-  return <Modal title={isX ? 'X 推文正文' : '网页正文'} onClose={() => { if (busy !== 'save') onClose(); }} wide>
+  const original = post ? article.url : target?.href || safeExternalUrl(source.url);
+  const showPostInput = needsPost && !post && !persisted && !article.markdown;
+  const external = original && <a href={original} className="origin-link" target="_blank" rel="noopener noreferrer">
+    {showPostInput ? '打开 X 话题' : '打开原文'} <ExternalLink size={14} />
+  </a>;
+  const saving = busy === 'save';
+  const close = () => {
+    if (saving) return;
+    active.current = false;
+    request.current?.abort();
+    onClose();
+  };
+  const githubLabel = target?.kind === 'github' ? (target.tag ? '版本说明' : '项目 README') : '';
+  const status = busy === 'fetch' ? (isX ? '正在通过 FxTwitter 读取公开推文…' :
+    githubLabel ? '正在读取' + githubLabel + '…' : '正在提取公开网页…')
+    : saving ? '正在写入本机…' : changed ? (reading ? '仅预览，尚未保存' : '保存后更新本机正文。')
+    : persisted ? '已存入灵感，原笔记保留。' : '';
+  const next = !changed && persisted
+    ? <button className="button button-primary" disabled={!!busy} onClick={() => onWrite(saved)}>
+        用正文起稿 <ArrowRight size={15} /></button>
+    : <button className="button button-primary" disabled={!!busy || !changed || !article.markdown.trim()}
+        onClick={() => void store(article)}><Save size={15} />保存正文</button>;
+
+  function toEditor() {
+    setReading(false);
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+    if (showFrame && !persisted && !changed) void read(true);
+  }
+
+  const entry = showPostInput && <div className="post-url-entry">
+    <label className="field">
+      <span>该链接没有样本原帖。请从 X 复制一条公开帖子链接。</span>
+      <input type="url" aria-label="X 原帖链接" placeholder="https://x.com/作者/status/…" value={postLink}
+        disabled={!!busy} onChange={event => { setPostLink(event.target.value); setError(''); }} />
+    </label>
+    <div className="between">
+      <PasteButton onPaste={setPostLink} onError={setError} />
+      <button type="button" className="button button-small" disabled={!!busy || !postLink.trim()} onClick={() => {
+        const id = xPostId(postLink.trim());
+        if (!id) return setError('请粘贴带 /status/ 数字编号的公开 X 帖子链接。');
+        void read(!reading, false, 'https://x.com/i/status/' + id);
+      }}>读取原帖</button>
+    </div>
+  </div>;
+
+  const alert = error ? <p className="form-error" role="alert">{error}</p>
+    : !target && <p className="form-error" role="alert">仅支持公开 HTTPS 地址，请检查原始链接或粘贴摘录。</p>;
+  const loading = status && <p className="quiet-note" role="status">{status}</p>;
+  const detail = post && <PostDetails post={post} sample={!xPostId(source.url)} />;
+
+  if (reading) return <Modal title={isX ? 'X 原帖' : githubLabel || '原文阅读'}
+    onClose={close} wide bodyRef={bodyRef} footer={
+      <div className="reader-actions">
+        {external}
+        {onNote && <button className="text-button" type="button" onClick={onNote} disabled={saving}>记观点</button>}
+        {showFrame || !article.markdown
+          ? <button type="button" className="button button-primary" disabled={!!busy}
+              onClick={toEditor}>{persisted ? '查看正文' : showFrame ? '提取正文' : '手贴摘录'}</button>
+          : next}
+      </div>
+    }>
+    {showFrame ? <div className="reader-web">
+      <p className="muted tiny"><b>{target.url.hostname}</b> · 若网页空白或提示拒绝连接，请点「打开原文」</p>
+      <iframe title="原文网页" src={target.href} sandbox="allow-scripts" referrerPolicy="no-referrer" />
+    </div> : <div className="reader-text">
+      {entry}
+      {alert}
+      {loading}
+      {post ? <div className="row wrap-row">
+        <strong>{post.authorName} @{post.handle}</strong>
+        {!xPostId(source.url) && <span className="tag tag-blue">话题样本原帖</span>}
+      </div> : <strong>{article.title}</strong>}
+      {article.markdown && <article className="reader-copy">
+        {githubLabel ? <MarkdownPreview body={cleanReadme(article.markdown)} /> : article.markdown}
+      </article>}
+      {detail && <details className="score-details"><summary>互动数据与媒体</summary>{detail}</details>}
+      {error && !article.markdown && !showPostInput && <button type="button" className="button" disabled={!!busy}
+        onClick={() => void read(false)}>重新读取</button>}
+      {article.markdown && <button type="button" className="text-button" disabled={!!busy} onClick={toEditor}>编辑正文</button>}
+    </div>}
+  </Modal>;
+
+  return <Modal title={isX ? 'X 推文正文' : '网页正文'} onClose={close} wide bodyRef={bodyRef} footer={
+    <div className="reader-actions">
+      {post && <button className="button button-small" disabled={!!busy || changed} onClick={() => void read(false, true)}>
+        <RefreshCw size={15} />刷新互动
+      </button>}
+      {!showPostInput && target && <button className="button button-ghost" disabled={!!busy || changed} onClick={() => void read(!persisted)}>
+        <RefreshCw size={15} />重新提取
+      </button>}
+      {next}
+    </div>
+  }>
     <div className="capture-form">
       <div className="between wrap-row">
         <strong style={{ overflowWrap: 'anywhere' }}>{article.title}</strong>
-        <a href={post ? article.url : source.url} className="origin-link" target="_blank" rel="noopener noreferrer">打开原文 <ExternalLink size={14} /></a>
+        {external}
+        {canFrame && <button className="text-button" disabled={!!busy} onClick={() => setReading(true)}>站内查看</button>}
       </div>
-      {post && <PostDetails post={post} sample={!xPostId(source.url)} />}
-      <p className="quiet-note" role="status">{busy === 'fetch' ? (isX ? '正在通过 FxTwitter 读取公开推文…' : '正在提取公开网页…') : busy === 'save' ? '正在写入本机…'
-        : changed ? '内容已更改，保存后更新本机正文。' : persisted ? '已存入灵感，原笔记保留。'
-        : '可手动粘贴原文摘录。正文只保存在本机。'}</p>
-      {error && <p className="form-error" role="alert">{error}</p>}
-      <label className="field">正文 Markdown · {article.markdown.length.toLocaleString()} 字符
-        <textarea rows={13} aria-label="正文 Markdown" value={article.markdown} disabled={!!busy} maxLength={100000}
+      {entry}
+      {detail}
+      {loading}
+      {alert}
+      <div className="field">
+        <div className="between">
+          <span>正文 Markdown · {article.markdown.length.toLocaleString()} 字符</span>
+          {!busy && !article.markdown && !showPostInput && <PasteButton onPaste={value => {
+            if (value.length > 100_000) return setError('摘录超过 10 万字符，请缩短后重试。');
+            setArticle({ ...article, markdown: value });
+            setChanged(true);
+            setError('');
+          }} onError={setError} />}
+        </div>
+        <textarea rows={10} aria-label="正文 Markdown" value={article.markdown} disabled={!!busy} maxLength={100000}
           placeholder="无法读取的网页，可粘贴有权使用的原文或摘录。"
           onChange={e => { setArticle({ ...article, markdown: e.target.value }); setChanged(true); setError(''); }} />
-      </label>
-      <div className="modal-actions between wrap-row">
-        {post && <button className="button" disabled={!!busy || changed} onClick={() => void read(false, true)}>
-          <RefreshCw size={15} />刷新互动
-        </button>}
-        <button className="button button-ghost" disabled={!!busy || changed} onClick={() => void read(!persisted)}>
-          <RefreshCw size={15} />重新提取
-        </button>
-        {!changed && (saved || source.article)
-          ? <button className="button button-primary" disabled={!!busy}
-              onClick={() => onWrite(saved)}>
-              用正文起稿 <ArrowRight size={15} /></button>
-          : <button className="button button-primary" disabled={!!busy || !changed || !article.markdown.trim()}
-              onClick={() => void store(article)}><Save size={15} />保存正文</button>}
       </div>
     </div>
   </Modal>;

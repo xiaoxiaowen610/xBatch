@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { extractArticle, parseArticle } from './article';
+import { extractArticle, parseArticle, readPublicPage } from './article';
 
 const url = 'https://example.org/blog/guide';
 
@@ -67,5 +67,53 @@ describe('网页正文 → Markdown', () => {
     await expect(extractArticle('https://example.org:8443')).rejects.toThrow('HTTPS');
     expect(fetchPage).not.toHaveBeenCalled();
     await expect(extractArticle(url)).rejects.toThrow('无法读取该网站');
+  });
+});
+
+describe('静态托管提取', () => {
+  it('不向本机接口或公共代理发送地址，直接读取支持 CORS 的网站，省略凭据与片段', async () => {
+    const get = vi.fn(async () => new Response('<main><h1>标题</h1><p>可公开阅读的正文</p></main>',
+      { headers: { 'content-type': 'text/html; charset=utf-8' } }));
+    vi.stubGlobal('fetch', get);
+    const result = await readPublicPage(url + '#section');
+    expect(result.markdown).toBe('可公开阅读的正文');
+    expect(get).toHaveBeenCalledWith(url, expect.objectContaining({
+      credentials: 'omit', mode: 'cors', referrerPolicy: 'no-referrer', redirect: 'error',
+    }));
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('拒绝危险网址、内网、验证页、非正文响应和超大页面，微信跨域错误有明确提示', async () => {
+    const get = vi.fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(new Response('<title>环境异常</title><p>请完成安全验证</p>', { headers: { 'content-type': 'text/html' } }))
+      .mockResolvedValueOnce(Response.json({ markdown: '无关内容' }))
+      .mockResolvedValueOnce(new Response('a'.repeat(3 * 1024 * 1024 + 1)));
+    vi.stubGlobal('fetch', get);
+    for (const bad of ['https://127.1', 'https://localhost', 'https://private.internal', 'data:text/html,x', 'https://user:pwd@site.com']) {
+      await expect(readPublicPage(bad)).rejects.toThrow('HTTPS');
+    }
+    expect(get).not.toHaveBeenCalled();
+    await expect(readPublicPage('https://mp.weixin.qq.com/s/example')).rejects.toThrow('公众号');
+    await expect(readPublicPage(url)).rejects.toThrow('验证');
+    await expect(readPublicPage(url)).rejects.toThrow('网页或文本');
+    await expect(readPublicPage(url)).rejects.toThrow('3 MB');
+    expect(get).toHaveBeenCalledTimes(4);
+  });
+
+  it('GitHub 按仓库或特定版本提取，不把版本说明替换成项目首页，不带查询参数', async () => {
+    const get = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(new Response('# Project'))
+      .mockResolvedValueOnce(Response.json({ tag_name: 'v1', body: '新增功能' }));
+    vi.stubGlobal('fetch', get);
+    const repo = 'https://github.com/org/project';
+    expect((await extractArticle(repo + '?ref=secret')).markdown).toBe('# Project');
+    expect((await extractArticle(repo + '/releases/tag/v1')).markdown).toBe('新增功能');
+    expect(get.mock.calls.map(([endpoint]) => endpoint)).toEqual([
+      'https://raw.githubusercontent.com/org/project/HEAD/README.md',
+      'https://api.github.com/repos/org/project/readme',
+      'https://api.github.com/repos/org/project/releases/tags/v1',
+    ]);
   });
 });

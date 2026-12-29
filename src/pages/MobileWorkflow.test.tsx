@@ -131,3 +131,30 @@ it('待补标记不能通过直达 X 的入口发出', async () => {
   expect(await screen.findByRole('button', { name: '去 X 发布' })).toBeDisabled();
   expect(screen.queryByRole('link', { name: '去 X 发布' })).toBeNull();
 });
+
+it('从发现页打开原文、记观点并保存正文，关闭后回到原详情，只有一条素材', async () => {
+  render(<App />);
+  await click('查看示例');
+  const title = '把网页转成干净的 Markdown，交给 AI 读';
+  const card = screen.getByText(title).closest('button')!;
+  fireEvent.click(card);
+  const get = vi.fn(async () => new Response('# 项目说明\n\n使用示例'));
+  vi.stubGlobal('fetch', get);
+  await click('查看原文');
+  const preview = within(await screen.findByRole('dialog', { name: '项目 README' }));
+  await preview.findByText('使用示例');
+  expect((await loadIdeasWorkspace()).materials).toHaveLength(0);
+  fireEvent.click(preview.getByRole('button', { name: '记观点' }));
+  enter('我的观点', '测试 Markdown 表格转换');
+  await click('保存观点');
+  await waitFor(() => expect(screen.queryByLabelText('我的观点')).toBeNull());
+  fireEvent.click(preview.getByRole('button', { name: '保存正文' }));
+  await preview.findByRole('button', { name: '用正文起稿' });
+  fireEvent.click(preview.getByRole('button', { name: '关闭' }));
+  expect(screen.getByRole('dialog', { name: '选题线索详情' })).toHaveTextContent(title);
+  const { materials } = await loadIdeasWorkspace();
+  expect(materials).toHaveLength(1);
+  expect(materials[0].body).toContain('测试 Markdown 表格转换');
+  expect(materials[0].article?.markdown).toContain('使用示例');
+  expect(get).toHaveBeenCalledTimes(1);
+});
