@@ -1,321 +1,431 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-29T07:20:07.069Z",
+  "generatedAt": "2026-12-29T09:54:34.130Z",
   "feeds": {
     "X": {
-      "sampledAt": "2026-12-29T07:00:00+00:00",
+      "sampledAt": "2026-12-29T09:00:00+00:00",
       "items": [
-        {
-          "id": "openai",
-          "title": "OpenAI",
-          "rank": 1,
-          "volume": 24,
-          "postId": "2137759658152735133"
-        },
         {
           "id": "anthropic",
           "title": "Anthropic",
+          "rank": 1,
+          "volume": 25,
+          "postId": "2137809568381927756",
+          "previousRank": 2,
+          "previousVolume": 24
+        },
+        {
+          "id": "openai",
+          "title": "OpenAI",
           "rank": 2,
           "volume": 24,
-          "postId": "2137799644390531265"
+          "postId": "2137759658152735133",
+          "previousRank": 1,
+          "previousVolume": 24
         },
         {
           "id": "apple",
           "title": "Apple",
           "rank": 3,
-          "volume": 21,
-          "postId": "2137766204886409402"
+          "volume": 20,
+          "postId": "2137766204886409402",
+          "previousRank": 3,
+          "previousVolume": 21
         },
         {
           "id": "claude",
           "title": "Claude",
           "rank": 4,
           "volume": 19,
-          "postId": "2137791526868799976"
+          "postId": "2137791526868799976",
+          "previousRank": 4,
+          "previousVolume": 19
         },
         {
           "id": "codex",
           "title": "Codex",
-          "rank": 7,
+          "rank": 6,
           "volume": 12,
-          "postId": "2137745659537346984"
+          "postId": "2137815821040943262",
+          "previousRank": 7,
+          "previousVolume": 12
         },
         {
           "id": "chatgpt",
           "title": "ChatGPT",
-          "rank": 8,
+          "rank": 7,
           "volume": 11,
-          "postId": "2137751048836252108"
+          "postId": "2137751048836252108",
+          "previousRank": 8,
+          "previousVolume": 11
         },
         {
           "id": "github",
           "title": "GitHub",
-          "rank": 9,
-          "volume": 9,
-          "postId": "2137750331937505758"
-        },
-        {
-          "id": "claude code",
-          "title": "Claude Code",
           "rank": 10,
           "volume": 9,
-          "postId": "2137699349052211306"
+          "postId": "2137818915996832177",
+          "previousRank": 9,
+          "previousVolume": 9
         },
         {
           "id": "google",
           "title": "Google",
           "rank": 11,
           "volume": 9,
-          "postId": "2137763090448175501"
-        },
-        {
-          "id": "gemini",
-          "title": "Gemini",
-          "rank": 12,
-          "volume": 8,
-          "postId": "2137731721760227552"
-        },
-        {
-          "id": "claude desktop",
-          "title": "Claude Desktop",
-          "rank": 13,
-          "volume": 7,
-          "postId": "2137725651595432362"
+          "postId": "2137763090448175501",
+          "previousRank": 11,
+          "previousVolume": 9
         },
         {
           "id": "grok bot",
           "title": "Grok Bot",
+          "rank": 12,
+          "volume": 8,
+          "postId": "2137803098911539676",
+          "previousRank": 14,
+          "previousVolume": 7
+        },
+        {
+          "id": "claude code",
+          "title": "Claude Code",
+          "rank": 13,
+          "volume": 8,
+          "postId": "2137699349052211306",
+          "previousRank": 10,
+          "previousVolume": 9
+        },
+        {
+          "id": "gemini",
+          "title": "Gemini",
           "rank": 14,
+          "volume": 8,
+          "postId": "2137731721760227552",
+          "previousRank": 12,
+          "previousVolume": 8
+        },
+        {
+          "id": "claude desktop",
+          "title": "Claude Desktop",
+          "rank": 15,
           "volume": 7,
-          "postId": "2137699349052211306"
+          "postId": "2137725651595432362",
+          "previousRank": 13,
+          "previousVolume": 7
         },
         {
           "id": "spacex",
           "title": "SpaceX",
-          "rank": 15,
+          "rank": 16,
           "volume": 7,
-          "postId": "2137717737996837052"
+          "postId": "2137717737996837052",
+          "previousRank": 15,
+          "previousVolume": 7
         },
         {
           "id": "microsoft",
           "title": "Microsoft",
-          "rank": 19,
+          "rank": 18,
           "volume": 6,
-          "postId": "2137670700685234219"
+          "postId": "2137670700685234219",
+          "previousRank": 19,
+          "previousVolume": 6
         },
         {
           "id": "iphone",
           "title": "iPhone",
           "rank": 20,
           "volume": 5,
-          "postId": "2137744405453037792"
+          "postId": "2137744405453037792",
+          "previousRank": 20,
+          "previousVolume": 5
         },
         {
           "id": "grok",
           "title": "Grok",
           "rank": 21,
           "volume": 5,
-          "postId": "2137749795133354178"
+          "postId": "2137749795133354178",
+          "previousRank": 21,
+          "previousVolume": 5
         },
         {
           "id": "hugging face",
           "title": "Hugging Face",
           "rank": 25,
           "volume": 4,
-          "postId": "2137624690231308502"
+          "postId": "2137624690231308502",
+          "previousRank": 25,
+          "previousVolume": 4
         },
         {
           "id": "gemini 4 neon",
           "title": "Gemini 4 Neon",
-          "rank": 33,
+          "rank": 32,
           "volume": 3,
-          "postId": "2137658872051679659"
+          "postId": "2137658872051679659",
+          "previousRank": 33,
+          "previousVolume": 3
         },
         {
           "id": "gpt-6.3 astra",
           "title": "GPT-6.3 Astra",
-          "rank": 36,
+          "rank": 34,
           "volume": 3,
-          "postId": "2137775638547144727"
+          "postId": "2137775638547144727",
+          "previousRank": 36,
+          "previousVolume": 3
         },
         {
           "id": "perplexity computer",
           "title": "Perplexity Computer",
-          "rank": 38,
+          "rank": 37,
           "volume": 2,
-          "postId": "2137661478866141517"
+          "postId": "2137661478866141517",
+          "previousRank": 38,
+          "previousVolume": 2
         },
         {
           "id": "javascript",
           "title": "JavaScript",
-          "rank": 42,
+          "rank": 41,
           "volume": 2,
-          "postId": "2137726243307188563"
+          "postId": "2137726243307188563",
+          "previousRank": 42,
+          "previousVolume": 2
         },
         {
           "id": "advent of claude 2026",
           "title": "Advent of Claude 2026",
-          "rank": 47,
+          "rank": 45,
           "volume": 2,
-          "postId": "2137639728614715481"
+          "postId": "2137639728614715481",
+          "previousRank": 47,
+          "previousVolume": 2
         },
         {
           "id": "linux",
           "title": "Linux",
+          "rank": 47,
+          "volume": 2,
+          "postId": "2137670700685234219",
+          "previousRank": 49,
+          "previousVolume": 2
+        },
+        {
+          "id": "nvidia",
+          "title": "NVIDIA",
           "rank": 49,
           "volume": 2,
-          "postId": "2137670700685234219"
+          "postId": "2137664740688351709"
         }
-      ]
+      ],
+      "previousAt": "2026-12-29T07:00:00+00:00"
     },
     "Bluesky": {
-      "sampledAt": "2026-12-29T07:20:07.069Z",
-      "items": []
-    },
-    "HN": {
-      "sampledAt": "2026-12-29T07:20:07.069Z",
+      "sampledAt": "2026-12-29T09:54:34.130Z",
       "items": [
         {
-          "id": "51099528",
-          "title": "AI Is Making Everything Sound the Same",
-          "rank": 1,
-          "volume": 65,
-          "comments": 30,
-          "author": "the-mitr",
-          "url": "https://thereader.mitpress.mit.edu/ai-is-making-everything-sound-the-same/",
-          "publishedAt": "2026-12-29T05:47:47.000Z"
-        },
+          "id": "white house warns chip bill risks taiwan",
+          "title": "White House warns chip bill risks Taiwan",
+          "description": "Axios reports Trump officials told Republicans export limits make a Chinese attack \"inevitable.\"",
+          "rank": 18,
+          "feedPath": "/profile/did:plc:qrz3lhbyuxbeilrc6nekdqme/feed/b584955a701e"
+        }
+      ],
+      "previousAt": "2026-12-29T07:20:07.069Z"
+    },
+    "HN": {
+      "sampledAt": "2026-12-29T09:54:34.130Z",
+      "items": [
         {
           "id": "51097445",
           "title": "Removing a fraud prevention test from Claude",
-          "rank": 2,
-          "volume": 408,
-          "comments": 279,
+          "rank": 1,
+          "volume": 622,
+          "comments": 422,
           "author": "matthieu_bl",
           "url": "https://support.claude.com/en/articles/19289096-removing-a-fraud-prevention-test-from-claude",
-          "publishedAt": "2026-12-29T01:18:53.000Z"
+          "publishedAt": "2026-12-29T01:18:53.000Z",
+          "previousRank": 2,
+          "previousVolume": 408,
+          "previousComments": 279
         },
         {
           "id": "51093131",
           "title": "The Mind of a DeepSeek Engineer",
-          "rank": 8,
-          "volume": 489,
-          "comments": 248,
+          "rank": 3,
+          "volume": 606,
+          "comments": 292,
           "author": "airhangerf15",
           "url": "https://www.fredgao.com/p/inside-the-mind-of-a-deepseek-engineer",
-          "publishedAt": "2026-12-28T19:51:59.000Z"
+          "publishedAt": "2026-12-28T19:51:59.000Z",
+          "previousRank": 8,
+          "previousVolume": 489,
+          "previousComments": 248
         },
         {
           "id": "51079151",
-          "title": "Show HN: gpucc – A C compiler that runs on the GPU",
-          "rank": 13,
-          "volume": 8,
-          "comments": 0,
+          "title": "Show HN: gpucc – An experimental fully GPU-based C compiler",
+          "rank": 12,
+          "volume": 44,
+          "comments": 20,
           "author": "kklemon",
           "url": "https://github.com/kklemon/gpucc",
-          "publishedAt": "2026-12-27T22:56:12.000Z"
+          "publishedAt": "2026-12-27T22:56:12.000Z",
+          "previousRank": 13,
+          "previousVolume": 8,
+          "previousComments": 0
         },
         {
           "id": "51093851",
           "title": "Check if Claude Desktop's hidden device check ran on your computer",
-          "rank": 14,
-          "volume": 892,
-          "comments": 307,
+          "rank": 15,
+          "volume": 951,
+          "comments": 326,
           "author": "prototo3",
           "url": "https://github.com/LayoutXML/Umber-Finch-check",
-          "publishedAt": "2026-12-28T20:36:56.000Z"
+          "publishedAt": "2026-12-28T20:36:56.000Z",
+          "previousRank": 14,
+          "previousVolume": 892,
+          "previousComments": 307
         },
         {
           "id": "51093501",
           "title": "Linux man-pages are no longer maintained due to lack of funding",
-          "rank": 17,
-          "volume": 742,
-          "comments": 355,
+          "rank": 16,
+          "volume": 816,
+          "comments": 369,
           "author": "LawnGnome",
           "url": "https://lwn.net/ml/all/ay2sbs7hA4yy04_x@devuan/",
-          "publishedAt": "2026-12-28T20:16:25.000Z"
+          "publishedAt": "2026-12-28T20:16:25.000Z",
+          "previousRank": 17,
+          "previousVolume": 742,
+          "previousComments": 355
+        },
+        {
+          "id": "51099304",
+          "title": "32Silicon – Run 32-bit Mac apps on Apple Silicon without Rosetta",
+          "rank": 21,
+          "volume": 23,
+          "comments": 3,
+          "author": "Diraan",
+          "url": "https://github.com/JacksonDam/32Silicon",
+          "publishedAt": "2026-12-29T05:21:30.000Z"
         },
         {
           "id": "51069475",
           "title": "Lockfree Programming: A Mental Model",
-          "rank": 20,
-          "volume": 118,
-          "comments": 21,
+          "rank": 22,
+          "volume": 137,
+          "comments": 33,
           "author": "ibobev",
           "url": "https://xorvoid.com/lockfree_programming_a_mental_model.html",
-          "publishedAt": "2026-12-27T02:22:32.000Z"
-        },
-        {
-          "id": "51098769",
-          "title": "Every \"rogue AI\" incident was prompted to go rogue",
-          "rank": 25,
-          "volume": 242,
-          "comments": 132,
-          "author": "razorbeamz",
-          "url": "https://emeraldbook.org/news/dec-2526-2/",
-          "publishedAt": "2026-12-29T04:13:21.000Z"
+          "publishedAt": "2026-12-27T02:22:32.000Z",
+          "previousRank": 20,
+          "previousVolume": 118,
+          "previousComments": 21
         },
         {
           "id": "51067945",
           "title": "Swipterm: Boot unmodified ARM64 Linux kernels on iOS",
-          "rank": 27,
-          "volume": 16,
-          "comments": 5,
+          "rank": 31,
+          "volume": 21,
+          "comments": 8,
           "author": "polyrand",
           "url": "https://github.com/swipt-automation/Swipterm",
-          "publishedAt": "2026-12-26T23:11:07.000Z"
+          "publishedAt": "2026-12-26T23:11:07.000Z",
+          "previousRank": 27,
+          "previousVolume": 16,
+          "previousComments": 5
         },
         {
-          "id": "51093899",
-          "title": "Fraude – Anthropic Wall of Shame",
+          "id": "51098769",
+          "title": "Every \"rogue AI\" incident was prompted to go rogue",
           "rank": 33,
-          "volume": 481,
-          "comments": 93,
-          "author": "hdjY28",
-          "url": "https://edison-land.github.io/fraude/?lang=en",
-          "publishedAt": "2026-12-28T20:39:57.000Z"
+          "volume": 342,
+          "comments": 168,
+          "author": "razorbeamz",
+          "url": "https://emeraldbook.org/news/dec-2526-2/",
+          "publishedAt": "2026-12-29T04:13:21.000Z",
+          "previousRank": 25,
+          "previousVolume": 242,
+          "previousComments": 132
         },
         {
           "id": "51086720",
           "title": "FastAPI now supports MCP (powered by FastMCP)",
-          "rank": 34,
-          "volume": 206,
-          "comments": 45,
+          "rank": 37,
+          "volume": 208,
+          "comments": 47,
           "author": "tiangolo",
           "url": "https://fastapi.tiangolo.com/tutorial/mcp/",
-          "publishedAt": "2026-12-28T12:43:26.000Z"
+          "publishedAt": "2026-12-28T12:43:26.000Z",
+          "previousRank": 34,
+          "previousVolume": 206,
+          "previousComments": 45
         },
         {
-          "id": "51065739",
-          "title": "Biology won't fall to AI the way math did",
+          "id": "51093899",
+          "title": "Fraude – Anthropic Wall of Shame",
+          "rank": 40,
+          "volume": 493,
+          "comments": 95,
+          "author": "hdjY28",
+          "url": "https://edison-land.github.io/fraude/?lang=en",
+          "publishedAt": "2026-12-28T20:39:57.000Z",
+          "previousRank": 33,
+          "previousVolume": 481,
+          "previousComments": 93
+        },
+        {
+          "id": "51099528",
+          "title": "AI is making everything sound the same",
           "rank": 43,
-          "volume": 140,
-          "comments": 227,
-          "author": "riskcomplex",
-          "url": "https://bartkolendowski.com/writing/biology-is-not-math.html",
-          "publishedAt": "2026-12-26T19:49:28.000Z"
+          "volume": 123,
+          "comments": 71,
+          "author": "the-mitr",
+          "url": "https://thereader.mitpress.mit.edu/ai-is-making-everything-sound-the-same/",
+          "publishedAt": "2026-12-29T05:47:47.000Z",
+          "previousRank": 1,
+          "previousVolume": 65,
+          "previousComments": 30
+        },
+        {
+          "id": "51100913",
+          "title": "DeepSeek Flash 1214 Outperforms Mythos 5.1 on ZkSecurity Vulnerability Benchmark",
+          "rank": 45,
+          "volume": 6,
+          "comments": 0,
+          "author": "microwise",
+          "url": "https://twitter.com/zksecurityXYZ/status/2137707657607979038",
+          "publishedAt": "2026-12-29T08:49:39.000Z"
         },
         {
           "id": "51075712",
           "title": "JSON Huang: an algorithm for parsing JSON on GPUs",
-          "rank": 47,
-          "volume": 658,
+          "rank": 46,
+          "volume": 659,
           "comments": 111,
           "author": "matthewmatthew",
           "url": "http://chunkofcoal.com/posts/gpu-json/",
-          "publishedAt": "2026-12-27T16:51:00.000Z"
+          "publishedAt": "2026-12-27T16:51:00.000Z",
+          "previousRank": 47,
+          "previousVolume": 658,
+          "previousComments": 111
         },
         {
-          "id": "51096430",
-          "title": "American companies must protect 'open-weight' AI from regulatory capture",
-          "rank": 49,
-          "volume": 68,
-          "comments": 2,
-          "author": "ibash",
-          "url": "https://fortune.com/2026/12/26/open-weight-ai-regulatory-capture-trace-act-safe-ai-act/",
-          "publishedAt": "2026-12-28T23:38:45.000Z"
+          "id": "51099141",
+          "title": "Anthropic under fire for hoovering up metadata on Claude users",
+          "rank": 48,
+          "volume": 35,
+          "comments": 1,
+          "author": "codingboyamit",
+          "url": "https://www.theregister.com/security/2026/12/28/anthropic-under-fire-for-hoovering-up-metadata-on-claude-users/5318502",
+          "publishedAt": "2026-12-29T05:03:20.000Z"
         }
-      ]
+      ],
+      "previousAt": "2026-12-29T07:20:07.069Z"
     }
   }
 }
