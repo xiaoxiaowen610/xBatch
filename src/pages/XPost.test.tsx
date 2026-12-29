@@ -35,6 +35,7 @@ it('导入后可重开正文、编辑摘录并刷新互动，保留笔记和备�
   expect(get).not.toHaveBeenCalled();
   await click('存入灵感');
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await waitFor(async () => expect((await saved())[0]?.article?.xPost?.id).toBe('1234'));
   expect(await saved()).toMatchObject([{ title: '我的标题', body: '自己的判断', author: '@author',
     article: { url, markdown: '这是一条公开推文', xPost: { samples: [{ likes: 8 }] } } }]);
   first.unmount();
@@ -75,7 +76,7 @@ it('批量混合导入时跳过重复帖子，失败仅存链接，关闭自动�
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(get).toHaveBeenCalledTimes(2);
   expect(await saved()).toHaveLength(3);
-  expect((await saved()).filter(m => m.article)).toHaveLength(1);
+  await waitFor(async () => expect((await saved()).filter(m => m.article)).toHaveLength(1));
   expect((await saved()).find(m => m.url.endsWith('/22'))).toBeDefined();
   await click('导入链接');
   await paste('https://fixupx.com/author/status/1234');
@@ -100,6 +101,8 @@ it('可跳过卡住的请求，保存所有链接并停止请求后续推文', a
   await click('导入链接');
   await paste([url, 'https://x.com/i/status/2', 'https://x.com/i/status/3'].join('\n'));
   await click('存入灵感');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(await saved()).toHaveLength(3);
   await click('跳过剩余提取，保留链接');
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(await saved()).toHaveLength(3);
@@ -152,4 +155,31 @@ it('从两小时上升榜提取样本原帖，清楚区分话题链接和原帖�
   expect(screen.getByRole('link', { name: '打开原文' })).toHaveAttribute('href', url);
   expect(await saved()).toMatchObject([{ url: 'https://x.com/search?q=OpenAI', article: { url, xPost: { id: '1234' } } }]);
   expect(get.mock.calls.filter(([u]) => u.includes('fxtwitter.com'))).toHaveLength(1);
+});
+
+it('后台提取完成时合并最新笔记，不能复活已删除素材', async () => {
+  const { attachImportedPost, saveMaterialLocal } = await import('../lib/db');
+  const { fetchXPost } = await import('../lib/fxTwitter');
+  const { deferred } = await import('../test/fixtures');
+  const request = deferred<Response>();
+  vi.stubGlobal('fetch', vi.fn(() => request.promise));
+  render(<App />);
+  await click('导入链接');
+  await paste(url);
+  await click('存入灵感');
+  await screen.findByRole('button', { name: '跳过剩余提取，保留链接' });
+  const [original] = await saved();
+  expect(original.article).toBeUndefined();
+  await saveMaterialLocal({ ...original, title: '自己改的标题', body: '编辑中的笔记' });
+  request.resolve(post());
+  await waitFor(async () => expect((await saved())[0]).toMatchObject({
+    title: '自己改的标题', body: '编辑中的笔记', article: { xPost: { id: '1234' } },
+  }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: /跳过剩余提取/ })).toBeNull());
+  await saveMaterialLocal({ ...original, deletedAt: new Date().toISOString() });
+  vi.stubGlobal('fetch', vi.fn(async () => post()));
+  const article = await fetchXPost('1234');
+  expect(article).toBeDefined();
+  expect(await attachImportedPost(original, article, false)).toBe(false);
+  expect(await saved()).toHaveLength(0);
 });

@@ -3,7 +3,8 @@ import { AlertTriangle, Check, ExternalLink, Gift, ImagePlus, Link2, X } from 'l
 import { AssetImage } from './AssetImage';
 import { Modal } from './Modal';
 import { formatDateTime } from '../lib/format';
-import { fetchXPost, xPostId } from '../lib/fxTwitter';
+import { PasteButton, useCaptureText } from './CaptureNote';
+import { xPostId } from '../lib/fxTwitter';
 import {
   extractUrlsFromText,
   inferSourceFromUrl,
@@ -21,7 +22,9 @@ export interface QuickCaptureSaveInput {
 
 interface QuickCaptureModalProps {
   mode?: 'capture' | 'import';
-  materials?: Material[];
+  owner: string;
+  onExtract: (items: Material[]) => void;
+  onWrite?: (body: string, images: Asset[], topic: string) => Promise<void>;
   initialMaterial?: Material | null;
   defaultTopicTitle?: string;
   assets: Asset[];
@@ -38,7 +41,7 @@ interface QuickCaptureModalProps {
 
 export function QuickCaptureModal({
   mode = 'capture',
-  materials = [],
+  owner, onExtract, onWrite,
   initialMaterial = null,
   defaultTopicTitle = '',
   assets,
@@ -49,11 +52,12 @@ export function QuickCaptureModal({
   onToast,
 }: QuickCaptureModalProps) {
   const editing = Boolean(initialMaterial?.id);
-  const [text, setText] = useState(() => {
-    if (!initialMaterial) return '';
-    return [initialMaterial.title, initialMaterial.body].filter(Boolean).join('\n');
-  });
-  const [explicitUrl, setExplicitUrl] = useState(() => initialMaterial?.url || '');
+  const key = JSON.stringify(['xbatch.capture', owner, mode, defaultTopicTitle, initialMaterial?.id, initialMaterial?.updatedAt]);
+  const [text, setText, clearText] = useCaptureText(key, initialMaterial ? [initialMaterial.title, initialMaterial.body].filter(Boolean).join('\n') : '');
+  const [explicitUrl, setExplicitUrl, clearUrl] = useCaptureText(key + '.url', initialMaterial?.url || '');
+  const [extraction, setExtraction, clearExtraction] = useCaptureText(key + '.extract', 'yes');
+  const extractX = extraction === 'yes';
+  const clearDraft = () => { clearText(); clearUrl(); clearExtraction(); };
   const [category, setCategory] = useState<MaterialCategory>(() => initialMaterial?.category || (mode === 'import' ? 'link' : 'idea'));
   const [topicTitle, setTopicTitle] = useState(() => initialMaterial?.topicTag || defaultTopicTitle);
   const [section, setSection] = useState<TopicSection>('viewpoint');
@@ -70,9 +74,6 @@ export function QuickCaptureModal({
   const [error, setError] = useState('');
   const [duplicateHit, setDuplicateHit] = useState<Material | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [extractX, setExtractX] = useState(true);
-  const [progress, setProgress] = useState('');
-  const extractionRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const extracted = extractUrlsFromText(text.trim());
@@ -136,6 +137,7 @@ export function QuickCaptureModal({
   };
 
   const handleSubmit = async () => {
+    if (submitting) return;
     const rawText = text.trim();
     const trimmedUrl = explicitUrl.trim();
     const totalAssetIds = [...keptAssetIds, ...newAssets.map((item) => item.id)];
@@ -190,6 +192,7 @@ export function QuickCaptureModal({
           setSubmitting(false);
           return;
         }
+        clearDraft();
         onToast('素材修改已保存');
         onClose();
         return;
@@ -199,31 +202,11 @@ export function QuickCaptureModal({
       const targets = urlList.length ? urlList : [''];
       let savedCount = 0;
       const duplicates: Material[] = [];
-      const articles = new Map<string, Material['article']>();
-      let extractedCount = 0;
-      let failedCount = 0;
-
-      // Limit concurrent third-party requests. Keep local writes ordered, including duplicates.
-      if (extractX && postIds.length) {
-        const savedIds = new Set(materials.filter(m => !m.deletedAt).map(m => xPostId(m.url)));
-        const pending = postIds.filter(id => !savedIds.has(id));
-        const controller = new AbortController();
-        extractionRef.current = controller;
-        for (let i = 0; i < pending.length; i += 2) {
-          if (controller.signal.aborted) break;
-          setProgress(`正在提取推文 ${i + 1}/${pending.length}`);
-          await Promise.all(pending.slice(i, i + 2).map(async id => {
-            articles.set(id, await fetchXPost(id, undefined, controller.signal).catch(() => undefined));
-          }));
-        }
-        extractionRef.current = null;
-        setProgress('');
-      }
+      const pending: Material[] = [];
 
       for (let index = 0; index < targets.length; index += 1) {
         const url = targets[index];
         const id = xPostId(url);
-        const article = id ? articles.get(id) : undefined;
         const firstLine = noteLines[0] || '';
         const restBody = noteLines.slice(1).join('\n');
         const title = targets.length > 1
@@ -242,12 +225,11 @@ export function QuickCaptureModal({
 
         const result = await onSave(
           {
-            title: !firstLine && article ? article.title : title,
+            title,
             body,
             url,
             source: inferSourceFromUrl(url),
-            author: article?.xPost ? '@' + article.xPost.handle : '',
-            article,
+            author: '',
             category: finalCategory,
             topicTag: topicTitle.trim(),
             assetIds: index === 0 ? totalAssetIds : [],
@@ -259,8 +241,7 @@ export function QuickCaptureModal({
         if (result.duplicated) duplicates.push(result.material);
         else {
           savedCount += 1;
-          if (article) extractedCount += 1;
-          else if (id && extractX) failedCount += 1;
+          if (id && extractX) pending.push(result.material);
         }
       }
 
@@ -272,9 +253,9 @@ export function QuickCaptureModal({
       }
 
       const suffix = duplicates.length ? `，已跳过 ${duplicates.length} 条重复链接并保留原笔记` : '';
-      const summary = (extractedCount ? `，已提取 ${extractedCount} 条推文` : '')
-        + (failedCount ? `，${failedCount} 条未能提取，已保留链接，可在灵感中重试` : '');
-      onToast(`已存入 ${savedCount} 条灵感${topicTitle.trim() ? `并归入「${topicTitle.trim()}」` : '（收件箱）'}${summary}${suffix}`);
+      clearDraft();
+      onToast(`已存入 ${savedCount} 条灵感${topicTitle.trim() ? `并归入「${topicTitle.trim()}」` : '（收件箱）'}${suffix}`);
+      if (pending.length) onExtract(pending);
       onClose();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '保存失败，请检查本机存储后重试。');
@@ -283,13 +264,54 @@ export function QuickCaptureModal({
   };
 
   return (
-    <Modal title={editing ? '编辑与核验素材' : mode === 'import' ? '导入选题链接' : '快速记录灵感'} onClose={() => { if (!submitting) onClose(); }} wide>
+    <Modal title={editing ? '编辑与核验素材' : mode === 'import' ? '导入选题链接' : '快速记录灵感'}
+      onClose={() => { if (!submitting) onClose(); }} wide footer={
+        <>
+          {error && (
+            <div className="duplicate-alert" role="alert">
+              <AlertTriangle size={16} />
+              <span>{error}</span>
+              {duplicateHit && onOpenExisting && (
+                <button
+                  type="button"
+                  className="button button-small"
+                  onClick={() => {
+                    onClose();
+                    onOpenExisting(duplicateHit);
+                  }}
+                >
+                  <ExternalLink size={14} />查看已有记录
+                </button>
+              )}
+            </div>
+          )}
+          <div className="modal-actions">
+            {!editing && !isBenefit && category !== 'benefit' && onWrite && <button type="button" className="text-button write-now" disabled={submitting}
+              onClick={async () => {
+                setSubmitting(true);
+                try {
+                  await onWrite(text.trim(), newAssets, topicTitle.trim());
+                  clearDraft();
+                  onClose();
+                } catch { setSubmitting(false); setError('创建草稿失败，内容已保留。'); }
+              }}>写草稿</button>}
+            <button type="button" className="button button-ghost" disabled={submitting} onClick={() => {
+              clearDraft();
+              onClose();
+            }}>取消</button>
+            <button type="button" className="button button-primary" disabled={submitting} onClick={() => void handleSubmit()}>
+              <Check size={16} />
+              {submitting ? '正在保存' : editing ? '保存修改' : '存入灵感'}
+            </button>
+          </div>
+        </>
+      }>
       <div className="capture-form">
         <label className="field">
-          <span>{mode === 'import' ? '粘贴一个或多个链接，可附一句个人判断' : '想法、一句话或一个/多个链接（支持直接粘贴截图）'}</span>
+          <span>{mode === 'import' ? '粘贴一个或多个链接，可附一句个人判断' : '写想法、贴链接或粘贴截图'}</span>
           <textarea
             rows={4}
-            autoFocus
+            data-focus
             aria-label="想法和链接"
             disabled={submitting}
             placeholder={mode === 'import' ? 'https://github.com/... 或每行一条链接，也可在首行写下关注点' : '写下一句话、读者问题，或每行粘贴一个链接…'}
@@ -299,7 +321,7 @@ export function QuickCaptureModal({
           />
         </label>
 
-        {(editing || mode === 'import') && (
+        {editing && (
           <label className="field">
             <span>原始链接（解析失败也会保留原地址）</span>
             <div className="input-with-icon">
@@ -318,12 +340,13 @@ export function QuickCaptureModal({
 
         {postIds.length > 0 && (
           <label className="inline-check">
-            <input type="checkbox" checked={extractX} disabled={submitting} onChange={e => setExtractX(e.target.checked)} />
-            <span>保存时用 FxTwitter 提取 X 正文和互动数据（仅发送新帖 ID，不发送笔记）</span>
+            <input type="checkbox" checked={extractX} disabled={submitting} onChange={e => setExtraction(e.target.checked ? 'yes' : 'no')} />
+            <span>保存后在后台用 FxTwitter 提取 X 正文和互动数据（仅发送新帖 ID，不发送笔记）</span>
           </label>
         )}
 
         <div className="capture-attach-bar between">
+          <PasteButton onPaste={value => { setText([text.trimEnd(), value].filter(Boolean).join('\n')); setError(''); }} onError={setError} />
           <button type="button" className="text-button" onClick={() => fileInputRef.current?.click()}>
             <ImagePlus size={16} />添加截图（最多 4 张）
           </button>
@@ -335,24 +358,6 @@ export function QuickCaptureModal({
             multiple
             onChange={handleFileChange}
           />
-          <div className="capture-category-pills" role="group" aria-label="素材类型">
-            {MATERIAL_CATEGORIES.map((item) => {
-              const active = (isBenefit ? 'benefit' : category) === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`chip-button ${active ? 'is-active' : ''}`}
-                  onClick={() => {
-                    setCategory(item.id);
-                    setIsBenefit(item.id === 'benefit');
-                  }}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
         </div>
 
         {allPreviewAssets.length > 0 && (
@@ -373,154 +378,144 @@ export function QuickCaptureModal({
           </div>
         )}
 
-        <div className="form-grid">
-          <label className="field">
-            <span>归入选题（留空默认进收件箱）</span>
-            <input
-              list="xbatch-topic-options"
-              aria-label="归入选题"
-              placeholder="例如：Claude Code 批量重构实测"
-              value={topicTitle}
-              onChange={(event) => setTopicTitle(event.target.value)}
-            />
-            <datalist id="xbatch-topic-options">
-              {topics.map((topic) => <option key={topic.id} value={topic.title} />)}
-            </datalist>
-          </label>
-          <label className="field">
-            <span>在选题中的分区</span>
-            <select
-              aria-label="选题分区"
-              value={section}
-              onChange={(event) => setSection(event.target.value as TopicSection)}
-            >
-              {TOPIC_SECTIONS.map((item) => (
-                <option key={item.id} value={item.id}>{item.label}</option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <label className="inline-check">
-          <input
-            type="checkbox"
-            checked={isBenefit}
-            onChange={(event) => {
-              setIsBenefit(event.target.checked);
-              if (event.target.checked) setCategory('benefit');
-              else if (category === 'benefit') setCategory('link');
-            }}
-          />
-          <Gift size={15} />
-          <span>这是一条福利资源（需补充官方条款与到期核验）</span>
-        </label>
-
-        {isBenefit && (
-          <div className="benefit-box">
-            <div className="form-grid">
-              <label className="field">
-                <span>官方链接</span>
-                <input
-                  type="url"
-                  aria-label="官方链接"
-                  placeholder="https://..."
-                  value={officialUrl}
-                  onChange={(event) => setOfficialUrl(event.target.value)}
-                />
-              </label>
-              <label className="field">
-                <span>到期日期（未知可留空）</span>
-                <input
-                  type="date"
-                  aria-label="到期日期"
-                  value={expiresAt}
-                  onChange={(event) => {
-                    setExpiresAt(event.target.value);
-                  }}
-                />
-              </label>
+        <details className="capture-more" open={editing || !!defaultTopicTitle}>
+          <summary>归类与核验（可选）</summary>
+          <div className="capture-form">
+            <div className="capture-category-pills" role="group" aria-label="素材类型">
+              {MATERIAL_CATEGORIES.map((item) => {
+                const active = (isBenefit ? 'benefit' : category) === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`chip-button ${active ? 'is-active' : ''}`}
+                    onClick={() => {
+                      setCategory(item.id);
+                      setIsBenefit(item.id === 'benefit');
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
             </div>
             <div className="form-grid">
               <label className="field">
-                <span>适用地区与账号要求</span>
+                <span>归入选题（留空默认进收件箱）</span>
                 <input
-                  aria-label="适用地区与账号要求"
-                  placeholder="如：全球账号 / 需教育邮箱或新注册用户"
-                  value={regionAccount}
-                  onChange={(event) => setRegionAccount(event.target.value)}
+                  list="xbatch-topic-options"
+                  aria-label="归入选题"
+                  placeholder="例如：Claude Code 批量重构实测"
+                  value={topicTitle}
+                  onChange={(event) => setTopicTitle(event.target.value)}
                 />
+                <datalist id="xbatch-topic-options">
+                  {topics.map((topic) => <option key={topic.id} value={topic.title} />)}
+                </datalist>
               </label>
               <label className="field">
-                <span>费用或续费条件</span>
-                <input
-                  aria-label="费用或续费条件"
-                  placeholder="如：首月免费，到期自动按 $20/月续费"
-                  value={costRenewal}
-                  onChange={(event) => setCostRenewal(event.target.value)}
-                />
+                <span>在选题中的分区</span>
+                <select
+                  aria-label="选题分区"
+                  value={section}
+                  onChange={(event) => setSection(event.target.value as TopicSection)}
+                >
+                  {TOPIC_SECTIONS.map((item) => (
+                    <option key={item.id} value={item.id}>{item.label}</option>
+                  ))}
+                </select>
               </label>
             </div>
-            <label className="field">
-              <span>领取限制</span>
+
+            <label className="inline-check">
               <input
-                aria-label="领取限制"
-                placeholder="如：每账号限领 1 次，需绑定信用卡验证"
-                value={claimLimit}
-                onChange={(event) => setClaimLimit(event.target.value)}
-              />
-            </label>
-            <div className="between benefit-verify-row">
-              <label className="inline-check">
-                <input
-                  type="checkbox"
-                  checked={verified}
-                  onChange={(event) => { setVerified(event.target.checked); setReverified(event.target.checked); }}
-                />
-                <span>已亲自核对官方条款</span>
-              </label>
-              <span className="muted tiny">
-                {initialMaterial?.benefit?.verifiedAt
-                  ? `上次核验：${formatDateTime(initialMaterial.benefit.verifiedAt)}`
-                  : !expiresAt
-                    ? '到期时间未知时将标注待复核'
-                    : '核验后才建议排入发布'}
-              </span>
-            </div>
-          </div>
-        )}
-
-        {error && (
-          <div className="duplicate-alert" role="alert">
-            <AlertTriangle size={16} />
-            <span>{error}</span>
-            {duplicateHit && onOpenExisting && (
-              <button
-                type="button"
-                className="button button-small"
-                onClick={() => {
-                  onClose();
-                  onOpenExisting(duplicateHit);
+                type="checkbox"
+                checked={isBenefit}
+                onChange={(event) => {
+                  setIsBenefit(event.target.checked);
+                  if (event.target.checked) setCategory('benefit');
+                  else if (category === 'benefit') setCategory('link');
                 }}
-              >
-                <ExternalLink size={14} />查看已有记录
-              </button>
+              />
+              <Gift size={15} />
+              <span>这是一条福利资源（需补充官方条款与到期核验）</span>
+            </label>
+
+            {isBenefit && (
+              <div className="benefit-box">
+                <div className="form-grid">
+                  <label className="field">
+                    <span>官方链接</span>
+                    <input
+                      type="url"
+                      aria-label="官方链接"
+                      placeholder="https://..."
+                      value={officialUrl}
+                      onChange={(event) => setOfficialUrl(event.target.value)}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>到期日期（未知可留空）</span>
+                    <input
+                      type="date"
+                      aria-label="到期日期"
+                      value={expiresAt}
+                      onChange={(event) => {
+                        setExpiresAt(event.target.value);
+                      }}
+                    />
+                  </label>
+                </div>
+                <div className="form-grid">
+                  <label className="field">
+                    <span>适用地区与账号要求</span>
+                    <input
+                      aria-label="适用地区与账号要求"
+                      placeholder="如：全球账号 / 需教育邮箱或新注册用户"
+                      value={regionAccount}
+                      onChange={(event) => setRegionAccount(event.target.value)}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>费用或续费条件</span>
+                    <input
+                      aria-label="费用或续费条件"
+                      placeholder="如：首月免费，到期自动按 $20/月续费"
+                      value={costRenewal}
+                      onChange={(event) => setCostRenewal(event.target.value)}
+                    />
+                  </label>
+                </div>
+                <label className="field">
+                  <span>领取限制</span>
+                  <input
+                    aria-label="领取限制"
+                    placeholder="如：每账号限领 1 次，需绑定信用卡验证"
+                    value={claimLimit}
+                    onChange={(event) => setClaimLimit(event.target.value)}
+                  />
+                </label>
+                <div className="between benefit-verify-row">
+                  <label className="inline-check">
+                    <input
+                      type="checkbox"
+                      checked={verified}
+                      onChange={(event) => { setVerified(event.target.checked); setReverified(event.target.checked); }}
+                    />
+                    <span>已亲自核对官方条款</span>
+                  </label>
+                  <span className="muted tiny">
+                    {initialMaterial?.benefit?.verifiedAt
+                      ? `上次核验：${formatDateTime(initialMaterial.benefit.verifiedAt)}`
+                      : !expiresAt
+                        ? '到期时间未知时将标注待复核'
+                        : '核验后才建议排入发布'}
+                  </span>
+                </div>
+              </div>
             )}
           </div>
-        )}
-
-        <div className="modal-actions">
-          {progress
-            ? <button type="button" className="button button-ghost" onClick={() => extractionRef.current?.abort()}>
-                跳过剩余提取，保留链接
-              </button>
-            : <button type="button" className="button button-ghost" disabled={submitting} onClick={onClose}>
-                取消
-              </button>}
-          <button type="button" className="button button-primary" disabled={submitting} onClick={() => void handleSubmit()}>
-            <Check size={16} />
-            {submitting ? progress || '正在保存' : editing ? '保存修改' : '存入灵感'}
-          </button>
-        </div>
+        </details>
       </div>
     </Modal>
   );

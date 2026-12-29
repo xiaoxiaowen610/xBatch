@@ -59,7 +59,8 @@ function history(ctx: PersonalizationContext, now: number) {
     if (m.deletedAt || isBenefitExpired(m, new Date(now))) continue;
     const text = [m.title, m.body.split('\n创作角度')[0], m.article?.markdown?.slice(0, 600)].join(' ');
     const key = m.normalizedUrl;
-    add(text, m.topicTag, 5, m.createdAt, '收藏', key);
+    const withNote = m.body.startsWith('我的观点：');
+    add(text, m.topicTag, withNote ? 8 : 5, withNote ? m.updatedAt : m.createdAt, withNote ? '记观点' : '收藏', key);
     if (m.article) add(text, m.topicTag, 3, m.article.fetchedAt, '提取正文', key);
     const researchAt = m.xResearch?.updatedAt || linked.get(m.id);
     if (researchAt) add(text, m.topicTag, 8, researchAt, '同题研究', key);

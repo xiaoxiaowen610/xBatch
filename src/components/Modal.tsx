@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
 import { X } from 'lucide-react';
 
 interface ModalProps {
@@ -16,12 +16,24 @@ export function Modal({ title, children, footer, bodyRef, onClose, wide = false 
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current!;
     const overflow = document.body.style.overflow;
     dialog.showModal();
     document.body.style.overflow = 'hidden';
+    dialog.querySelector<HTMLElement>('[data-focus]')?.focus({ preventScroll: true });
+    const viewport = window.visualViewport;
+    const adjust = () => {
+      if (!viewport) return;
+      dialog.style.setProperty('--viewport-height', viewport.height + 'px');
+      dialog.style.setProperty('--viewport-bottom', Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) + 'px');
+    };
+    adjust();
+    viewport?.addEventListener('resize', adjust);
+    viewport?.addEventListener('scroll', adjust);
     return () => {
+      viewport?.removeEventListener('resize', adjust);
+      viewport?.removeEventListener('scroll', adjust);
       dialog.close();
       document.body.style.overflow = overflow;
     };

@@ -85,7 +85,7 @@ it('重新核验没有到期日的福利，刷新核验时间并可重新进入�
   await saveMaterialLocal(m);
   const { result } = renderHook(useWorkspace);
   await waitFor(() => expect(result.current.ready).toBe(true));
-  render(<QuickCaptureModal initialMaterial={m} assets={[]} topics={[]} onSave={result.current.saveMaterial} onClose={() => {}} onToast={() => {}} />);
+  render(<QuickCaptureModal owner="local" onExtract={() => {}} initialMaterial={m} assets={[]} topics={[]} onSave={result.current.saveMaterial} onClose={() => {}} onToast={() => {}} />);
   const check = screen.getByLabelText('已亲自核对官方条款');
   fireEvent.click(check);
   fireEvent.click(check);

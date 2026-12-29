@@ -1,6 +1,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  MoreHorizontal,
   Bookmark,
   BookmarkCheck,
   BookOpen,
@@ -29,6 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import './discoverReading.css';
+import { useVisibleImpressions } from '../hooks/useVisibleImpressions';
 import { DiscoverArt } from '../components/DiscoverArt';
 import { Modal } from '../components/Modal';
 import { InterestSettings, RecommendationPanel } from '../components/RecommendationPanel';
@@ -74,11 +78,13 @@ interface DiscoverPageProps {
   mutedIds: string[];
   onToggleMute: (candidateId: string) => Promise<boolean>;
   onCollectCandidate: (candidate: DiscoverCandidate) => Promise<Material>;
+  onNote?: (candidate: DiscoverCandidate) => void;
   onExtractArticle?: (candidate: DiscoverCandidate, saved?: Material) => void;
   onOpenXResearch: (candidate: DiscoverCandidate, saved?: Material) => void;
   onDraftCandidate: (candidate: DiscoverCandidate, saved?: Material) => Promise<void>;
   onOpenMerge: (candidates: DiscoverCandidate[]) => void;
   onOpenTopicResearch?: (params: { topicTitle: string; candidates: DiscoverCandidate[] }) => void;
+  onAccount?: () => void;
   onImportLink: () => void;
   onNewDraft: () => void;
   onOpenMaterial: (material: Material) => void;
@@ -97,11 +103,13 @@ export function DiscoverPage({
   mutedIds,
   onToggleMute,
   onCollectCandidate,
+  onNote,
   onExtractArticle,
   onOpenXResearch,
   onDraftCandidate,
   onOpenMerge,
   onOpenTopicResearch,
+  onAccount,
   onImportLink,
   onNewDraft,
   onOpenMaterial,
@@ -146,20 +154,17 @@ export function DiscoverPage({
   } = discovery ?? standalone;
   const [useSeedView, setUseSeedView] = useState(false);
   const hydratedUnreadRef = useRef(false);
-  const lastShownBatchRef = useRef<DiscoverCandidate[]>([]);
-  const silentlyRecordedKeysRef = useRef<Set<string>>(new Set());
-
-  const flushBatchImpressions = (commitToUi: boolean, items: DiscoverCandidate[] = lastShownBatchRef.current) => {
-    const unrecorded = items.filter((item) => {
-      const key = extractCanonicalEventKey(item);
-      if (silentlyRecordedKeysRef.current.has(key)) return false;
-      silentlyRecordedKeysRef.current.add(key);
-      return true;
-    });
-    if (unrecorded.length > 0 || commitToUi) {
-      recordImpressions(unrecorded, { commitToUi });
-    }
-  };
+  const [skipped, setSkipped] = useState<Set<string>>(() => new Set());
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [locked, setLocked] = useState<DiscoverCandidate[] | null>(null);
+  const [reading, setReading] = useState<{
+    items: DiscoverCandidate[];
+    fromBoard: boolean;
+    ranks?: ReturnType<typeof buildHotRankList>;
+  } | null>(null);
+  const rankBody = useRef<HTMLDivElement>(null);
+  const rankScroll = useRef(0);
+  const touch = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     if (!loaded || hydratedUnreadRef.current) return;
@@ -170,26 +175,6 @@ export function DiscoverPage({
   }, [loaded, settings.onlyUnread]);
 
   useEffect(() => {
-    const onLeave = () => {
-      if (lastShownBatchRef.current.length > 0) {
-        flushBatchImpressions(false);
-      }
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === 'hidden') onLeave();
-    };
-    window.addEventListener('pagehide', onLeave);
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      window.removeEventListener('pagehide', onLeave);
-      document.removeEventListener('visibilitychange', onVisibility);
-      if (lastShownBatchRef.current.length > 0) {
-        flushBatchImpressions(true);
-      }
-    };
-  }, []);
-
-  useEffect(() => {
     const strip = tabStrip.current;
     if (strip && strip.scrollWidth > strip.clientWidth) {
       const active = strip.querySelector<HTMLElement>('[aria-selected="true"]');
@@ -198,6 +183,8 @@ export function DiscoverPage({
   }, [tab]);
 
   function selectTab(next: DiscoverTab, keepUnread = true) {
+    setLocked(null);
+    setSkipped(new Set());
     setTab(next);
     setFilters({
       ...DEFAULT_FILTERS, sort: next === '今日推荐' ? '推荐优先' : '最新优先',
@@ -213,6 +200,8 @@ export function DiscoverPage({
     // Search the full inbox instead of the daily shortlist when narrowing by content.
     if (tab === '今日推荐' && (query.trim() || next.source || next.format || next.period
       || (next.status && next.status !== '未读'))) setTab('全部');
+    setLocked(null);
+    setSkipped(new Set());
     setKeyword(query);
     setFilters(next);
     setSelectedIds([]);
@@ -220,9 +209,9 @@ export function DiscoverPage({
   }
 
   const updateFeed = (source: Parameters<typeof refresh>[0] = 'all') => {
-    if (!useSeedView && tab === '今日推荐' && lastShownBatchRef.current.length > 0) {
-      flushBatchImpressions(true);
-    }
+    setLocked(null);
+    setSkipped(new Set());
+    recordImpressions([], { commitToUi: true });
     if (useSeedView) selectTab('今日推荐', false);
     setUseSeedView(false);
     setSubInputError('');
@@ -327,11 +316,6 @@ export function DiscoverPage({
     markRead([item]);
     recordInterest('read', [item]);
   };
-  const openDetail = (item: DiscoverCandidate) => {
-    visit(item);
-    setDetailCandidate(item);
-  };
-
   const adjustProfile = () => {
     setSubModalOpen(false);
     setRankModalOpen(false);
@@ -350,7 +334,7 @@ export function DiscoverPage({
     () =>
       rankForYouCandidates(rankingPool, {
         materials,
-        onlyUnread,
+        onlyUnread, skipped,
         topicMaterials,
         actions: useSeedView ? undefined : interestActions,
         mode: useSeedView ? 'example' : 'live',
@@ -362,10 +346,10 @@ export function DiscoverPage({
         readKeys: useSeedView ? undefined : readKeys,
         seenCounts: useSeedView ? undefined : seenCounts,
       }),
-    [drafts, entries, rankingPool, onlyUnread, materials, topicMaterials, interestActions, mutedSet, publications, readKeys, seenCounts, settings, useSeedView],
+    [drafts, entries, rankingPool, onlyUnread, skipped, materials, topicMaterials, interestActions, mutedSet, publications, readKeys, seenCounts, settings, useSeedView],
   );
 
-  const visibleCandidates = useMemo(() => selectDiscoverCandidates(feedPool, {
+  const filtered = useMemo(() => selectDiscoverCandidates(feedPool, {
     tab,
     filters,
     keyword,
@@ -377,16 +361,15 @@ export function DiscoverPage({
     eventKeyOf: extractCanonicalEventKey,
   }), [tab, filters, keyword, mutedSet, materials, forYouResult.items, feedPool, readKeys, seenCounts, useSeedView]);
 
-  useEffect(() => {
-    if (!useSeedView && tab === '今日推荐' && visibleCandidates.length > 0) {
-      lastShownBatchRef.current = visibleCandidates;
-      const timer = window.setTimeout(() => {
-        flushBatchImpressions(false, visibleCandidates);
-      }, 1200);
-      return () => window.clearTimeout(timer);
-    }
-    lastShownBatchRef.current = [];
-  }, [tab, useSeedView, visibleCandidates]);
+  // Keep a shortlist steady during reading, even as feedback changes the next ranking.
+  const visibleCandidates = locked && tab === '今日推荐'
+    ? locked.filter(item => !mutedSet.has(item.id) && visibleBySource(item)
+        && (!onlyUnread || !readKeys.has(extractCanonicalEventKey(item))) && !isBenefitExpired(findSavedMaterial(item) || item))
+    : filtered;
+  const stream = useVisibleImpressions(!useSeedView && tab === '今日推荐' ? visibleCandidates : [], recordImpressions);
+  const lockBatch = () => {
+    if (!onlyUnread && !useSeedView && tab === '今日推荐') setLocked(visibleCandidates);
+  };
 
   const sections = useMemo(() => {
     if (tab !== '今日推荐' || filters.sort !== '推荐优先') {
@@ -409,6 +392,35 @@ export function DiscoverPage({
     [materials],
   );
 
+  const rankedItems = isPersonal ? forYouResult.top : hotRanks.flatMap(entry =>
+    rankPool.find(item => item.id === entry.candidateId) ?? []);
+  const openDetail = (item: DiscoverCandidate, fromBoard = false) => {
+    lockBatch();
+    if (fromBoard) {
+      rankScroll.current = rankBody.current?.scrollTop || 0;
+      setRankModalOpen(false);
+      if (!reading?.fromBoard) setReading({ items: rankedItems, fromBoard, ranks: hotRanks });
+    } else {
+      setReading({ items: sections.flatMap(group => group.items), fromBoard });
+    }
+    visit(item);
+    setDetailCandidate(item);
+  };
+  const currentIndex = reading?.items.findIndex(item => item.id === detailCandidate?.id) ?? -1;
+  const step = (direction: number) => {
+    const item = reading?.items[currentIndex + direction];
+    if (!item || currentIndex < 0) return;
+    visit(item);
+    setDetailCandidate(item);
+  };
+  const closeReading = () => {
+    setDetailCandidate(null);
+    if (reading?.fromBoard) setRankModalOpen(true);
+  };
+  useEffect(() => {
+    if (rankModalOpen && rankBody.current) rankBody.current.scrollTop = rankScroll.current;
+  }, [rankModalOpen]);
+
   const toggleSelect = (id: string) => {
     setSelectedIds((current) =>
       current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
@@ -419,84 +431,92 @@ export function DiscoverPage({
     .map((id) => unblockedCandidates.find((item) => item.id === id))
     .filter((item): item is DiscoverCandidate => Boolean(item));
 
-  const renderRankList = (closeOnSelect = false) => (
-    <>
-      {!useSeedView && (
-        <div className="rank-switch" role="group" aria-label="切换榜单">
-          <button type="button" aria-pressed={isPersonal}
-            onClick={() => settings.personalizedOrder ? setBoard('personal') : adjustProfile()}>为我推荐</button>
-          <button type="button" aria-pressed={!isTrendBoard && !isPersonal} onClick={() => setBoard('hot')}>综合榜</button>
-          {canShowTrends && <button type="button" aria-pressed={isTrendBoard} onClick={() => setBoard('trends')}>两小时上升榜</button>}
-        </div>
-      )}
-      {isPersonal && (
-        <div className="between rec-options">
-          <span className="muted tiny">{forYouResult.sampleCount ? `${forYouResult.sampleCount} 条本机记录` : '按兴趣权重推荐'}</span>
-          <button type="button" className="text-button tiny" onClick={adjustProfile}><SlidersHorizontal size={13} />调整偏好</button>
-        </div>
-      )}
-      {isTrendBoard && (
-        <div className="rank-sample-note muted tiny" aria-live="polite">
-          {trendState.lastFetchedAt && <span>{trendState.note} · {new Date(trendState.lastFetchedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })} 更新</span>}
-          {trendState.lastError && <div className="field-error">{trendState.lastError}</div>}
-        </div>
-      )}
-      <div className="discover-rank-list">
-        {isPersonal && !forYouResult.top.length && <p className="muted small">
-          {updatingSource || !loaded ? '正在更新信源…' : feedPool.length
-            ? '暂无符合偏好的选题，可调整屏蔽词或查看综合榜。' : onlyUnread ? '暂无未读选题' : '暂无可推荐的选题'}
-        </p>}
-        {isPersonal && forYouResult.top.map((item, index) => (
-          <button type="button" key={item.id} className="personal-rank-row" onClick={() => {
-            if (closeOnSelect) setRankModalOpen(false);
-            openDetail(item);
-          }}>
-            <em className={index < 3 ? `rank-top-${index + 1}` : ''}>{index + 1}</em>
-            <span className="personal-rank-copy">
-              <span>{item.shortTitle || item.title}</span>
-              <span className="personal-rank-reason">
-                {item.recommendation?.exploration && <b>探索 · </b>}
-                {item.source} · {item.recommendation?.focus}
-              </span>
-            </span>
-            <small>{item.recommendation?.score} 分</small>
-          </button>
-        ))}
-        {!isPersonal && !hotRanks.length && <p className="muted small">暂无可见榜单条目</p>}
-        {!isPersonal && hotRanks.map((entry) => (
-          <button
-            key={entry.candidateId}
-            type="button"
-            onClick={() => {
-              const found = rankPool.find((item) => item.id === entry.candidateId);
-              if (closeOnSelect) setRankModalOpen(false);
-              if (found) openDetail(found);
-            }}
-          >
-            <em className={entry.rank <= 3 ? `rank-top-${entry.rank}` : ''}>{entry.rank}</em>
-            <span>
-              {entry.sourceLabel && <b className="rank-source-pill">{entry.sourceLabel}</b>}
-              {entry.title}
-            </span>
-            <small>{entry.metricLabel || entry.heat}</small>
-          </button>
-        ))}
-      </div>
-      {isPersonal ? <div className="discover-rank-foot">点开看评分明细和建议选题 · 最多 20% 用于探索</div> :
-      <div className="discover-rank-foot between">
-        <span>{useSeedView ? '示例热度 · 非 X 曝光' : isTrendBoard ? 'X 仅统计科技圈样本' : '多源综合流速'}</span>
-        {useSeedView ? (
-          <a href="https://aihot.news/hot" target="_blank" rel="noopener noreferrer" className="origin-link">
-            AIHOT <ExternalLink size={12} />
-          </a>
-        ) : (
-          isTrendBoard
-            ? <a href="https://trends24.in/" target="_blank" rel="noopener noreferrer" className="origin-link">查看 Trends24 <ExternalLink size={12} /></a>
-            : <span className="muted tiny">非 X 曝光</span>
+  const renderRankList = (mobile = false) => {
+    const snapshot = mobile && reading?.fromBoard ? reading : null;
+    const personalRows = snapshot?.items ?? forYouResult.top;
+    const hotRows = snapshot?.ranks ?? hotRanks;
+    const changeBoard = (next: typeof board) => {
+      setReading(null);
+      setBoard(next);
+      if (rankBody.current) rankBody.current.scrollTop = 0;
+    };
+    return (
+      <>
+        {!useSeedView && (
+          <div className="rank-switch" role="group" aria-label="切换榜单">
+            <button type="button" aria-pressed={isPersonal}
+              onClick={() => settings.personalizedOrder ? changeBoard('personal') : adjustProfile()}>为我推荐</button>
+            <button type="button" aria-pressed={!isTrendBoard && !isPersonal} onClick={() => changeBoard('hot')}>综合榜</button>
+            {canShowTrends && <button type="button" aria-pressed={isTrendBoard} onClick={() => changeBoard('trends')}>两小时上升榜</button>}
+          </div>
         )}
-      </div>}
-    </>
-  );
+        {isPersonal && (
+          <div className="between rec-options">
+            <span className="muted tiny">{forYouResult.sampleCount ? `${forYouResult.sampleCount} 条本机记录` : '按兴趣权重推荐'}</span>
+            <button type="button" className="text-button tiny" onClick={adjustProfile}><SlidersHorizontal size={13} />调整偏好</button>
+          </div>
+        )}
+        {isTrendBoard && (
+          <div className="rank-sample-note muted tiny" aria-live="polite">
+            {trendState.lastFetchedAt && <span>{trendState.note} · {new Date(trendState.lastFetchedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })} 更新</span>}
+            {trendState.lastError && <div className="field-error">{trendState.lastError}</div>}
+          </div>
+        )}
+        <div className="discover-rank-list">
+          {isPersonal && !personalRows.length && <p className="muted small">
+            {updatingSource || !loaded ? '正在更新信源…' : feedPool.length
+              ? '暂无符合偏好的选题，可调整屏蔽词或查看综合榜。' : onlyUnread ? '暂无未读选题' : '暂无可推荐的选题'}
+          </p>}
+          {isPersonal && personalRows.map((item, index) => (
+            <button type="button" key={item.id} className="personal-rank-row" onClick={() => {
+              openDetail(item, mobile);
+            }}>
+              <em className={index < 3 ? `rank-top-${index + 1}` : ''}>{index + 1}</em>
+              <span className="personal-rank-copy">
+                <span>{item.shortTitle || item.title}</span>
+                <span className="personal-rank-reason">
+                  {item.recommendation?.exploration && <b>探索 · </b>}
+                  {item.source} · {item.recommendation?.focus}
+                </span>
+              </span>
+              <small>{item.recommendation?.score} 分</small>
+            </button>
+          ))}
+          {!isPersonal && !hotRows.length && <p className="muted small">暂无可见榜单条目</p>}
+          {!isPersonal && hotRows.map((entry) => (
+            <button
+              key={entry.candidateId}
+              type="button"
+              onClick={() => {
+                const found = (snapshot?.items ?? rankPool).find((item) => item.id === entry.candidateId);
+                if (found) openDetail(found, mobile);
+              }}
+            >
+              <em className={entry.rank <= 3 ? `rank-top-${entry.rank}` : ''}>{entry.rank}</em>
+              <span>
+                {entry.sourceLabel && <b className="rank-source-pill">{entry.sourceLabel}</b>}
+                {entry.title}
+              </span>
+              <small>{entry.metricLabel || entry.heat}</small>
+            </button>
+          ))}
+        </div>
+        {isPersonal ? <div className="discover-rank-foot">点开看评分明细和建议选题 · 最多 20% 用于探索</div> :
+        <div className="discover-rank-foot between">
+          <span>{useSeedView ? '示例热度 · 非 X 曝光' : isTrendBoard ? 'X 仅统计科技圈样本' : '多源综合流速'}</span>
+          {useSeedView ? (
+            <a href="https://aihot.news/hot" target="_blank" rel="noopener noreferrer" className="origin-link">
+              AIHOT <ExternalLink size={12} />
+            </a>
+          ) : (
+            isTrendBoard
+              ? <a href="https://trends24.in/" target="_blank" rel="noopener noreferrer" className="origin-link">查看 Trends24 <ExternalLink size={12} /></a>
+              : <span className="muted tiny">非 X 曝光</span>
+          )}
+        </div>}
+      </>
+    );
+  };
 
   const activeFilters = (['source', 'format', 'period', 'status'] as const)
     .filter(key => filters[key] && !(key === 'status' && onlyUnread));
@@ -515,20 +535,24 @@ export function DiscoverPage({
           <button
             type="button"
             className="button discover-mobile-rank-btn"
-            onClick={() => setRankModalOpen(true)}
+            onClick={() => { setReading(null); rankScroll.current = 0; setRankModalOpen(true); }}
           >
             <Flame size={15} className="flame-icon" />热榜
           </button>
           <button type="button" className="button" onClick={onImportLink}>
             <Link2 size={15} />导入链接
           </button>
+          <button type="button" className="icon-button phone-only" aria-label="刷新发现" disabled={updating || !loaded}
+            onClick={() => updateFeed()}><RefreshCw size={17} className={updating ? 'spin' : ''} /></button>
+          <button type="button" className="icon-button phone-only" aria-label="更多发现工具" aria-expanded={toolsOpen}
+            onClick={() => setToolsOpen(!toolsOpen)}><MoreHorizontal size={20} /></button>
           <button type="button" className="button button-primary desktop-action" onClick={onNewDraft}>
             <Plus size={16} />新建创作
           </button>
         </div>
       </header>
 
-      <div className="between wrap-row discover-sync">
+      <div className={`between wrap-row discover-sync ${toolsOpen ? 'tools-open' : ''}`}>
         <div className="row wrap-row tiny muted" aria-live="polite">
           {hasLiveSnapshot && latestFetchTime
             ? '上次读取 ' + new Date(latestFetchTime).toLocaleString('zh-CN', {
@@ -540,6 +564,7 @@ export function DiscoverPage({
           </a>
         </div>
         <div className="row wrap-row">
+          {onAccount && <button type="button" className="text-button phone-only" onClick={onAccount}>账号与同步</button>}
           <button
             type="button"
             className="text-button"
@@ -563,7 +588,7 @@ export function DiscoverPage({
             type="button"
             className="button button-small"
             disabled={!loaded}
-            onClick={() => setSubModalOpen(true)}
+            onClick={() => { setLocked(null); setSkipped(new Set()); setSubModalOpen(true); }}
           >
             <Rss size={14} />信源管理
           </button>
@@ -612,7 +637,7 @@ export function DiscoverPage({
       </div>
 
       <div className="work-grid discover-columns">
-        <section className="discover-stream" id="discover-results" role="tabpanel" aria-label={tab}>
+        <section ref={stream} className="discover-stream" id="discover-results" role="tabpanel" aria-label={tab}>
           <div className="discover-tools">
             <label className="discover-search">
               <Search size={16} />
@@ -635,7 +660,7 @@ export function DiscoverPage({
             )}
             <label className="discover-order">
               <select aria-label="排序方式" value={filters.sort}
-                onChange={e => setFilters({ ...filters, sort: e.target.value as DiscoverFilters['sort'] })}>
+                onChange={e => applyFilters({ ...filters, sort: e.target.value as DiscoverFilters['sort'] })}>
                 {DISCOVER_SORTS.map(sort => <option key={sort}>{sort}</option>)}
               </select>
             </label>
@@ -655,28 +680,33 @@ export function DiscoverPage({
               <button className="text-button" onClick={() => applyFilters({ ...DEFAULT_FILTERS, sort: filters.sort }, '')}>清空筛选</button>
             </div>
           )}
-          <div className="between discover-count-bar wrap-row">
+          <div className={`between discover-count-bar wrap-row ${toolsOpen ? 'tools-open' : ''}`}>
             <div className="row wrap-row" aria-live="polite">
               <span>{tab === '今日推荐' ? '今日精选' : tab} · {visibleCandidates.length} 条</span>
               {!useSeedView && <span>{updating ? '正在更新各源…' : `本次新增 ${newCount} 条`}</span>}
             </div>
             {!useSeedView && !showIgnored && (
               <div className="row wrap-row">
-                {tab === '今日推荐' && visibleCandidates.length > 0 && unblockedCandidates.length > visibleCandidates.length && (
+                {tab === '今日推荐' && (forYouResult.more || skipped.size > 0 || (locked && !visibleCandidates.length)) && (
                   <button
                     type="button"
                     className="button button-small discover-shuffle-btn"
                     onClick={() => {
-                      flushBatchImpressions(true, visibleCandidates);
-                      markRead(visibleCandidates);
+                      const next = new Set(skipped);
+                      visibleCandidates.forEach(item => next.add(extractCanonicalEventKey(item)));
+                      recordImpressions([], { commitToUi: true });
+                      setLocked(null);
+                      const hasNext = forYouResult.more && visibleCandidates.length > 0;
+                      setSkipped(hasNext ? next : new Set());
+                      setSelectedIds([]);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
-                      onToast(`已换一批未看候选（当前池共 ${unblockedCandidates.length} 条）`);
+                      onToast(hasNext ? '已换一批，未读状态不变' : '已重新推荐');
                     }}
                   >
                     <Shuffle size={13} />换一批
                   </button>
                 )}
-                <button type="button" className="text-button tiny" disabled={!unreadVisible.length}
+                <button type="button" className="text-button tiny read-batch" disabled={!unreadVisible.length}
                   onClick={() => { markRead(unreadVisible); onToast(`已将本批 ${unreadVisible.length} 条标为已读`); }}>
                   本批标为已读
                 </button>
@@ -745,10 +775,13 @@ export function DiscoverPage({
               const feedbackReason = settings.ignoreFeedback[candidate.id]?.reason;
 
               return (
-                <article key={candidate.id} className={`panel discover-card ${picked ? 'is-chosen' : ''}`}>
+                <article key={candidate.id} data-event={key} className={`panel discover-card ${picked ? 'is-chosen' : ''}`}>
                   <div className="between discover-card-meta">
                     <div className="row wrap-row">
                       <span className="discover-source">{candidate.source}</span>
+                      {candidate.recommendation && <span className="phone-only score-compact">
+                        <Sparkles size={12} />{candidate.recommendation.score} 分
+                      </span>}
                       {format && (
                         <button
                           type="button"
@@ -760,7 +793,7 @@ export function DiscoverPage({
                         </button>
                       )}
                       {candidate.source !== candidate.author && <b className="discover-author">· {candidate.author}</b>}
-                      <span>· {candidate.publishedLabel}</span>
+                      <span className="candidate-time">· {candidate.publishedLabel}</span>
                       {benefitBadge && <span className="tag tag-warn">{benefitBadge}</span>}
                       {(candidate.aggregatedCount ?? 1) > 1 && (
                         <button
@@ -897,8 +930,8 @@ export function DiscoverPage({
                             onOpenMaterial(saved);
                             return;
                           }
-                          if (!useSeedView) markRead([candidate]);
-                          void onCollectCandidate(candidate);
+                          lockBatch();
+                          void onCollectCandidate(candidate).catch(() => onToast('收藏失败，请重试'));
                         }}
                       >
                         {saved ? <BookmarkCheck size={15} /> : <Bookmark size={15} />}
@@ -926,11 +959,15 @@ export function DiscoverPage({
                         </button>
                       )}
                     </div>
+                    {onNote && <button className="button button-small note-action" type="button" onClick={() => {
+                      lockBatch();
+                      onNote(candidate);
+                    }}><Lightbulb size={15} />记观点</button>}
                     <div className="row discover-controls-right">
                       <button
                         type="button"
                         className="button button-small"
-                        onClick={() => { if (!useSeedView) markRead([candidate]); onOpenXResearch(candidate, saved); }}
+                        onClick={() => { lockBatch(); if (!useSeedView) markRead([candidate]); onOpenXResearch(candidate, saved); }}
                       >
                         <XLogo />
                         {hasResearch ? '研究笔记' : '去 X 研究'}
@@ -938,7 +975,7 @@ export function DiscoverPage({
                       <button
                         type="button"
                         className="button button-small button-soft-blue"
-                        onClick={() => { if (!useSeedView) markRead([candidate]); void onDraftCandidate(candidate, saved); }}
+                        onClick={() => { lockBatch(); if (!useSeedView) markRead([candidate]); void onDraftCandidate(candidate, saved); }}
                       >
                         <FilePenLine size={14} />起草
                       </button>
@@ -1008,8 +1045,44 @@ export function DiscoverPage({
         const saved = findSavedMaterial(detailCandidate);
         const isBenefit = detailCandidate.category === 'benefit' || Boolean(detailCandidate.benefit);
         return (
-          <Modal title="选题线索详情" onClose={() => setDetailCandidate(null)} wide>
-            <div className="discover-detail-modal">
+          <Modal key={detailCandidate.id} title="选题线索详情" onClose={closeReading} wide footer={
+            <div className="reading-footer">
+              {reading && reading.items.length > 1 && currentIndex >= 0 && (
+                <div className="reading-steps">
+                  <button type="button" className="icon-button" aria-label="上一篇" disabled={currentIndex === 0}
+                    onClick={() => step(-1)}><ChevronLeft size={18} /></button>
+                  <span aria-live="polite">{currentIndex + 1}/{reading.items.length}</span>
+                  <button type="button" className="icon-button" aria-label="下一篇" disabled={currentIndex === reading.items.length - 1}
+                    onClick={() => step(1)}><ChevronRight size={18} /></button>
+                </div>
+              )}
+              <div className="reading-actions">
+                <button type="button" className="button" aria-label={saved ? '编辑已收藏素材' : '收藏到灵感'}
+                  onClick={() => saved ? onOpenMaterial(saved) : void onCollectCandidate(detailCandidate).catch(() => onToast('收藏失败，请重试'))}>
+                  {saved ? <BookmarkCheck size={15} /> : <Bookmark size={15} />}{saved ? '已收藏' : '收藏'}
+                </button>
+                {onNote && <button type="button" className="button" onClick={() => onNote(detailCandidate)}>
+                  <Lightbulb size={15} />记观点
+                </button>}
+                <button type="button" className="button button-primary" onClick={() => {
+                  void onDraftCandidate(detailCandidate, saved);
+                }}><FilePenLine size={15} />起草</button>
+              </div>
+            </div>
+          }>
+            <div className="discover-detail-modal"
+              onTouchCancel={() => { touch.current = null; }}
+              onTouchStart={e => {
+                const point = e.touches[0];
+                touch.current = e.touches.length === 1 ? { x: point.clientX, y: point.clientY } : null;
+              }}
+              onTouchEnd={e => {
+                if (!touch.current || !e.changedTouches.length) return;
+                const dx = e.changedTouches[0].clientX - touch.current.x;
+                const dy = e.changedTouches[0].clientY - touch.current.y;
+                touch.current = null;
+                if (Math.abs(dx) > 66 && Math.abs(dx) > Math.abs(dy) * 2) step(dx < 0 ? 1 : -1);
+              }}>
               <div className="row wrap-row">
                 <span className={`tag ${isBenefit ? 'tag-warn' : 'tag-blue'}`}>{classifyCandidate(detailCandidate).category || '其他'}</span>
                 <span className="muted small">
@@ -1090,7 +1163,6 @@ export function DiscoverPage({
                   </a>
                   {onExtractArticle && (
                     <button type="button" className="button button-small" onClick={() => {
-                      setDetailCandidate(null);
                       onExtractArticle(detailCandidate, saved);
                     }}>{saved?.article ? '查看正文' : '提取正文'}</button>
                   )}
@@ -1126,44 +1198,14 @@ export function DiscoverPage({
                   >
                     屏蔽此来源
                   </button>
-                </div>
-                <div className="row wrap-row">
                   <button
                     type="button"
                     className="button"
                     onClick={() => {
-                      if (saved) {
-                        setDetailCandidate(null);
-                        onOpenMaterial(saved);
-                        return;
-                      }
-                      void onCollectCandidate(detailCandidate).then(() => setDetailCandidate(null));
-                    }}
-                  >
-                    {saved ? <BookmarkCheck size={15} /> : <Bookmark size={15} />}
-                    {saved ? '编辑已收藏素材' : '收藏到灵感'}
-                  </button>
-                  <button
-                    type="button"
-                    className="button"
-                    onClick={() => {
-                      const current = detailCandidate;
-                      setDetailCandidate(null);
-                      onOpenXResearch(current, saved);
+                      onOpenXResearch(detailCandidate, saved);
                     }}
                   >
                     <XLogo />去 X 研究
-                  </button>
-                  <button
-                    type="button"
-                    className="button button-primary"
-                    onClick={() => {
-                      const current = detailCandidate;
-                      setDetailCandidate(null);
-                      void onDraftCandidate(current, saved);
-                    }}
-                  >
-                    <FilePenLine size={15} />起草
                   </button>
                 </div>
               </div>
@@ -1175,6 +1217,8 @@ export function DiscoverPage({
       {profileOpen && <InterestSettings profile={settings.interests} actions={interestActions.length}
         onClose={() => setProfileOpen(false)}
         onSave={(interests, clear) => {
+          setLocked(null);
+          setSkipped(new Set());
           if (clear) clearInterests();
           persistSettings(curr => ({ ...curr, personalizedOrder: true, interests }));
           setBoard('personal');
@@ -1421,7 +1465,7 @@ export function DiscoverPage({
       )}
 
       {rankModalOpen && (
-        <Modal title={useSeedView ? 'AI 热点榜 · 示例' : boardTitle} onClose={() => setRankModalOpen(false)}>
+        <Modal bodyRef={rankBody} title={useSeedView ? 'AI 热点榜 · 示例' : boardTitle} onClose={() => setRankModalOpen(false)}>
           {renderRankList(true)}
         </Modal>
       )}

@@ -520,6 +520,7 @@ export interface PersonalizationContext {
   actions?: InterestAction[];
   mode?: 'live' | 'example';
   onlyUnread?: boolean;
+  skipped?: ReadonlySet<string>;
   drafts: Draft[];
   publications: Publication[];
   entries: Entries;
@@ -533,7 +534,7 @@ export interface PersonalizationContext {
 export function rankForYouCandidates(
   allCandidates: DiscoverCandidate[],
   ctx: PersonalizationContext,
-): { items: DiscoverCandidate[]; top: DiscoverCandidate[]; isPersonalized: boolean; sampleCount: number } {
+): { items: DiscoverCandidate[]; top: DiscoverCandidate[]; isPersonalized: boolean; sampleCount: number; more: boolean } {
   const now = ctx.now ?? new Date();
   const blocked = new Set(ctx.settings.blockedAuthors.map((a) => a.trim().toLowerCase()).filter(Boolean));
   const savedByUrl = new Map<string, Material>();
@@ -586,6 +587,8 @@ export function rankForYouCandidates(
     return true;
   });
 
+  // Rotation is local to this reading session. Keep the personal Top 10 independent.
+  const inBatch = (item: DiscoverCandidate) => !ctx.skipped?.has(extractCanonicalEventKey(item));
   if (!isPersonalized) {
     // When exposure/read history exists, sink read & stale already-seen items behind fresh unseen/surging items while preserving cold-start quota determinism
     const orderedPool = hasExposureState
@@ -612,7 +615,8 @@ export function rankForYouCandidates(
       tutorial_prompt: 0,
     };
     const slots: DiscoverCandidate[] = [];
-    for (const item of orderedPool) {
+    const available = orderedPool.filter(item => inBatch(item) && !ctx.mutedIds.has(item.id) && !isExpired(item));
+    for (const item of ctx.skipped?.size ? available : orderedPool) {
       if (usedEvents.has(item.eventId)) continue;
       if (counts[item.bucket] >= DEFAULT_QUOTA[item.bucket]) continue;
       if (slots.length >= ctx.settings.dailyLimit) break;
@@ -621,6 +625,7 @@ export function rankForYouCandidates(
       slots.push({ ...item, recommendReason: describeDefaultReason(item) });
     }
     return {
+      more: available.some(item => !usedEvents.has(item.eventId)),
       top: [],
       items: slots.filter((item) => !ctx.mutedIds.has(item.id) && !isExpired(item)),
       isPersonalized: false,
@@ -631,16 +636,18 @@ export function rankForYouCandidates(
   const ranked = rankByInterest(filteredPool.filter(item => !isExpired(item)), ctx, extractCanonicalEventKey);
   // Preserve the initial daily mix until three samples or the first explicit preference.
   // The personal board always ranks the full pool.
+  const current = ranked.filter(inBatch);
   const remaining = { ...DEFAULT_QUOTA };
   const daily = sampleCount < 3 && !ctx.settings.interests
-    ? ranked.filter(item => {
+    ? current.filter(item => {
         if (!remaining[item.bucket]) return false;
         remaining[item.bucket]--;
         return true;
       })
-    : ranked;
+    : current;
+  const items = pickRecommendations(daily, ctx.settings.dailyLimit);
   return {
-    items: pickRecommendations(daily, ctx.settings.dailyLimit),
+    items, more: current.length > items.length,
     top: pickRecommendations(ranked, 10),
     isPersonalized: true,
     sampleCount,

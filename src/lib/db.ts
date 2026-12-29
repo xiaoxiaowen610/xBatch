@@ -549,37 +549,58 @@ export async function loadIdeasWorkspace(): Promise<IdeasWorkspaceData> {
   }));
 }
 
-export async function saveMaterialLocal(material: Material, additions: Asset[] = [], queueForCloud = false) {
-  await runTx((ws) => {
-    const nextMat = ws.materials.get(material.id)?.restored ? { ...material, restored: true } : material;
-    ws.materials.set(nextMat.id, nextMat);
-    for (const asset of additions) putAssetInWorkingState(ws, asset);
-    if (queueForCloud) {
-      const now = new Date().toISOString();
-      const operations = [...ws.outbox.values()];
-      const existingOp = operations.find(
-        (op): op is Extract<SyncOperation, { entity: 'material' }> =>
-          op.entity === 'material' && op.material.id === nextMat.id,
-      );
-      const opId = existingOp?.operationId || crypto.randomUUID();
-      ws.outbox.set(opId, {
-        operationId: opId,
-        entity: 'material',
-        queuedAt: existingOp?.queuedAt || now,
-        material: nextMat,
+function putMaterial(ws: WorkingState, material: Material, additions: Asset[], queueForCloud: boolean) {
+  const nextMat = ws.materials.get(material.id)?.restored ? { ...material, restored: true } : material;
+  ws.materials.set(nextMat.id, nextMat);
+  for (const asset of additions) putAssetInWorkingState(ws, asset);
+  if (queueForCloud) {
+    const now = new Date().toISOString();
+    const operations = [...ws.outbox.values()];
+    const existingOp = operations.find(
+      (op): op is Extract<SyncOperation, { entity: 'material' }> =>
+        op.entity === 'material' && op.material.id === nextMat.id,
+    );
+    const opId = existingOp?.operationId || crypto.randomUUID();
+    ws.outbox.set(opId, {
+      operationId: opId,
+      entity: 'material',
+      queuedAt: existingOp?.queuedAt || now,
+      material: nextMat,
+    });
+    for (const asset of [...ws.assets.values()].filter((item) => nextMat.assetIds.includes(item.id) && !item.synced)) {
+      if ([...ws.outbox.values()].some((op) => op.entity === 'asset' && op.asset.id === asset.id)) continue;
+      const assetOpId = crypto.randomUUID();
+      ws.outbox.set(assetOpId, {
+        operationId: assetOpId,
+        entity: 'asset',
+        queuedAt: now,
+        asset: { ...asset, materialId: asset.materialId || nextMat.id },
       });
-      for (const asset of [...ws.assets.values()].filter((item) => nextMat.assetIds.includes(item.id) && !item.synced)) {
-        if ([...ws.outbox.values()].some((op) => op.entity === 'asset' && op.asset.id === asset.id)) continue;
-        const assetOpId = crypto.randomUUID();
-        ws.outbox.set(assetOpId, {
-          operationId: assetOpId,
-          entity: 'asset',
-          queuedAt: now,
-          asset: { ...asset, materialId: asset.materialId || nextMat.id },
-        });
-      }
     }
-    ws.dirty = true;
+  }
+  ws.dirty = true;
+}
+
+export async function saveMaterialLocal(material: Material, additions: Asset[] = [], queueForCloud = false) {
+  await runTx(ws => putMaterial(ws, material, additions, queueForCloud));
+}
+
+// A slow fetch may finish after a manual edit, deletion, or a second extraction.
+// Read and merge inside the same transaction, never write back the original snapshot.
+export async function attachImportedPost(original: Material, article: NonNullable<Material['article']>, queueForCloud: boolean) {
+  return runTx(ws => {
+    const current = ws.materials.get(original.id);
+    if (!current || current.deletedAt || current.article || current.url !== original.url
+        || current.createdAt !== original.createdAt || !article.xPost) return false;
+    putMaterial(ws, {
+      ...current,
+      title: current.title === original.url ? article.title : current.title,
+      author: current.author || '@' + article.xPost.handle,
+      article,
+      updatedAt: new Date().toISOString(),
+      ...(queueForCloud ? { synced: false } : {}),
+    }, [], queueForCloud);
+    return true;
   });
 }
 

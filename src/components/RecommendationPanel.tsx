@@ -18,10 +18,13 @@ export function RecommendationPanel({ item }: { item: DiscoverCandidate }) {
       {rec.exploration && <span className="tag tag-green">探索</span>}
       {rec.penalty > 0 && <span className="muted tiny">降权 −{rec.penalty} 分</span>}
     </div>
-    <dl>{parts.map(([label, points, total]) => <div key={label}>
-      <dt>{label}</dt><dd>{points}<small> / {total}</small></dd>
-      <div className="rec-track"><i style={{ width: (100 * points / total) + '%' }} /></div>
-    </div>)}</dl>
+    <details className="score-details">
+      <summary>查看评分明细</summary>
+      <dl>{parts.map(([label, points, total]) => <div key={label}>
+        <dt>{label}</dt><dd>{points}<small> / {total}</small></dd>
+        <div className="rec-track"><i style={{ width: (100 * points / total) + '%' }} /></div>
+      </div>)}</dl>
+    </details>
     <p className="muted small">{item.recommendReason}</p>
     <p className="small"><b>建议选题</b>　{rec.idea}</p>
   </section>;

@@ -80,7 +80,7 @@ describe('完整手动发布流程', () => {
     await createDraft('**Markdown 草稿**');
     fireEvent.click(screen.getByRole('button', { name: '标为就绪' }));
     expect(await screen.findByRole('heading', { name: '准备好就发这一条' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '确认发布', }));
+    fireEvent.click(screen.getByRole('button', { name: '标记已发布', }));
     fireEvent.change(await screen.findByLabelText('原帖链接（可稍后补）'), { target: { value: 'https://x.com/example/status/not-a-number' } });
     fireEvent.click(screen.getByRole('button', { name: '确认已发布' }));
     expect(screen.getByRole('alert')).toHaveTextContent('数字编号');
@@ -102,7 +102,7 @@ describe('完整手动发布流程', () => {
     fireEvent.click(screen.getByRole('button', { name: '标为就绪' }));
     expect(await screen.findByRole('heading', { name: '准备好就发这一条' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
+    fireEvent.click(screen.getByRole('button', { name: '标记已发布' }));
     fireEvent.change(await screen.findByLabelText('实际正文'), { target: { value: '暂存后的实际发出正文' } });
     fireEvent.change(screen.getByLabelText('原帖链接（可稍后补）'), { target: { value: 'https://x.com/example/status/654321' } });
     fireEvent.change(screen.getByLabelText('实际发布时间'), { target: { value: '2026-12-26T08:30' } });
@@ -112,7 +112,7 @@ describe('完整手动发布流程', () => {
     expect((await loadWorkspace()).publications).toHaveLength(0);
     expect(screen.getByRole('heading', { name: '准备好就发这一条' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
+    fireEvent.click(screen.getByRole('button', { name: '标记已发布' }));
     expect(await screen.findByLabelText('实际正文')).toHaveValue('暂存后的实际发出正文');
     expect(screen.getByLabelText('原帖链接（可稍后补）')).toHaveValue('https://x.com/example/status/654321');
     expect(screen.getByLabelText('实际发布时间')).toHaveValue('2026-12-26T08:30');

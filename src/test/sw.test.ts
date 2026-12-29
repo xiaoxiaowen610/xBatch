@@ -146,8 +146,9 @@ describe('Service Worker 缓存边界', () => {
     }
     const builtSw = readFileSync('dist/sw.js', 'utf8');
     const builtHtml = readFileSync('dist/index.html', 'utf8');
-    const entryUrls = Array.from(builtHtml.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g), (match) => match[1]);
+    const entryUrls = Array.from(builtHtml.matchAll(/(?:src|href)="(\/(?:[^/"]+\/)*assets\/[^"]+)"/g), (match) => match[1]);
     expect(entryUrls.length).toBeGreaterThanOrEqual(2);
+    const base = entryUrls[0].slice(0, entryUrls[0].lastIndexOf('assets/'));
 
     const worker = createWorker(builtSw);
     worker.cacheKeys.add('x-batch-shell-old');
@@ -158,8 +159,8 @@ describe('Service Worker 缓存边界', () => {
     expect(Array.from(worker.cacheKeys)).toEqual([expect.stringMatching(/^x-batch-shell-[0-9a-f]{10}$/)]);
 
     worker.fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
-    const nav = await worker.dispatch({ method: 'GET', url: 'https://workbench.example/', mode: 'navigate' }).response;
-    await expect(nav?.text()).resolves.toBe('precached:/');
+    const nav = await worker.dispatch({ method: 'GET', url: 'https://workbench.example' + base, mode: 'navigate' }).response;
+    await expect(nav?.text()).resolves.toBe('precached:' + base);
 
     for (const assetPath of entryUrls) {
       const res = await worker.dispatch({ method: 'GET', url: `https://workbench.example${assetPath}`, mode: 'cors' }).response;

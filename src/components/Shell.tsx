@@ -55,7 +55,7 @@ export function Shell({ children, page, ideaCount = 0, queueCount, recordCount, 
     return <a key={`${mobile}-${item.id}`} href={`#${item.id}`} className={`${mobile ? 'mobile-nav-link' : 'nav-item'} ${page === item.id ? 'current' : ''}`} aria-current={page === item.id ? 'page' : undefined} onClick={(event) => { event.preventDefault(); onNavigate(item.id); }}><Icon size={mobile ? 20 : 18} /><span>{item.label}</span>{!mobile && count > 0 && <span className="nav-count">{count}</span>}</a>;
   };
 
-  return <div className={`app-shell ${collapsed ? 'is-collapsed' : ''}`}>
+  return <div className={`app-shell page-${page} ${collapsed ? 'is-collapsed' : ''}`}>
     <a className="skip-link" href="#main-content">跳到主要内容</a>
     <aside className="sidebar">
       <div className="brand-row"><a className="brand" href="#today" onClick={(event) => { event.preventDefault(); onNavigate('today'); }}><Logo /><strong>X Batch</strong></a><button className="icon-button collapse-button" aria-label={collapsed ? '展开侧栏' : '收起侧栏'} onClick={() => setCollapsed(!collapsed)}><PanelLeft size={16} /></button></div>
@@ -67,6 +67,6 @@ export function Shell({ children, page, ideaCount = 0, queueCount, recordCount, 
     </aside>
     <header className="phone-header"><a className="brand" href="#today" onClick={(event) => { event.preventDefault(); onNavigate('today'); }}><Logo /><strong>X Batch</strong></a><div className="row"><SaveStatus state={saveState} online={online} compact />{onQuickCapture && <button className="icon-button" onClick={onQuickCapture} aria-label="快速记录灵感" title="快速记录灵感"><Zap size={18} /></button>}<button className="icon-button" onClick={onAccount} aria-label="账号与同步设置"><Settings size={19} /></button></div></header>
     <main id="main-content" className="main"><div className="page-container">{children}</div></main>
-    <nav className="mobile-nav" aria-label="移动导航">{mobileLeftNav.map((item) => navLink(item, true))}<button className="mobile-create" onClick={onNew} aria-label="新建创作"><Plus size={24} /></button>{mobileRightNav.map((item) => navLink(item, true))}</nav>
+    <nav className="mobile-nav" aria-label="移动导航">{mobileLeftNav.map((item) => navLink(item, true))}<button className="mobile-create" onClick={onQuickCapture || onNew} aria-label="快记或写草稿"><Plus size={24} /></button>{mobileRightNav.map((item) => navLink(item, true))}</nav>
   </div>;
 }

@@ -136,7 +136,7 @@ describe('发现页新版一排主分类、三区推荐、卡片标签与高级�
     expect(recommendationSection(deepEssay)).toBe('深度选题');
   });
 
-  it('只看未读开关会持久化保存，点换一批会轮换出池中其余未看候选并记录已曝光次数', async () => {
+  it('只看未读开关会持久化保存，换一批轮换候选，不批量写入曝光和已读', async () => {
     await setMeta(
       SUBSCRIPTION_META_KEY,
       JSON.stringify({ pausedSources: ALL_SUBSCRIPTION_SOURCE_IDS.filter((id) => id !== 'hacker_news'), dailyLimit: 4 }),
@@ -183,11 +183,12 @@ describe('发现页新版一排主分类、三区推荐、卡片标签与高级�
     const stream = screen.getByRole('tabpanel');
     expect(await within(stream).findByText('AI Agent Story 0')).toBeInTheDocument();
 
-    // 点击「换一批」：本批标记已看，立即从剩余池中轮换出新条目
+    // 点击「换一批」：仅切换批次，无曝光事件不写入阅读历史
     fireEvent.click(screen.getByRole('button', { name: '换一批' }));
     await waitFor(() => expect(within(stream).queryByText('AI Agent Story 0')).toBeNull());
     expect(within(stream).getByText('AI Agent Story 3')).toBeInTheDocument();
-    await waitFor(async () => expect(Object.keys(JSON.parse((await getMeta('discoverSeenCounts')) || '{}')).length).toBeGreaterThanOrEqual(3));
+    expect(JSON.parse((await getMeta('discoverSeenCounts')) || '{}')).toEqual({});
+    expect(JSON.parse((await getMeta('discoverReadEvents')) || '[]')).toEqual([]);
 
     // 打开「只看未读」并持久化，重挂组件后自动保持开启状态
     fireEvent.click(screen.getByRole('button', { name: '只看未读' }));

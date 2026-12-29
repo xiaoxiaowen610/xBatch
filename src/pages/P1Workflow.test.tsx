@@ -64,7 +64,7 @@ describe('P1 发现页、灵感库与选题合并验收闭环', () => {
     expect(refTab).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /素材 \(\d+\)/ })).toBeInTheDocument();
     fireEvent.click(refTab);
-    expect(screen.getByText('Claude Code 的 /batch 适合哪些任务？')).toBeInTheDocument();
+    expect(within(refTab.closest('aside')!).getByText('Claude Code 的 /batch 适合哪些任务？')).toBeVisible();
     expect((await loadWorkspace()).drafts[0].assetIds).toHaveLength(1);
   });
 

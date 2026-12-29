@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { cloudConfigured, currentSession, fetchRemoteWorkspace, onSessionChange, pushEntry, pushOperation, sendMagicLink, signOutCloud, VersionConflict } from '../lib/cloud';
 import {
   acknowledgeIdea,
+  attachImportedPost,
   acknowledgePublication,
   changeEntries,
   clearWorkspace,
@@ -699,6 +700,15 @@ export function useWorkspace() {
     window.dispatchEvent(new Event('xbatch:sync'));
   }, [refresh]);
 
+  const applyImportedPost = useCallback(async (material: Material, article: NonNullable<Material['article']>) => {
+    const epoch = authEpochRef.current;
+    const applied = await runGuardedWrite(epoch, () => attachImportedPost(material, article, !!sessionRef.current));
+    if (applied && epoch === authEpochRef.current) {
+      await refresh(epoch);
+      window.dispatchEvent(new Event('xbatch:sync'));
+    }
+  }, [refresh, runGuardedWrite]);
+
   const saveMaterial = useCallback(async (
     input: Omit<Material, 'id' | 'normalizedUrl' | 'createdAt' | 'updatedAt'> & { id?: string; createdAt?: string },
     additions: Asset[] = [],
@@ -927,6 +937,7 @@ export function useWorkspace() {
     resolveConflict,
     toggleMuteDiscover,
     saveMaterial,
+    applyImportedPost,
     deleteMaterial,
     saveTopic,
     mergeTopics,

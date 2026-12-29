@@ -84,3 +84,38 @@ it('修改偏好并重开仍生效，综合榜和两小时榜保留原排名，�
   expect(board.getByRole('button', { name: /Claude Code/ })).toBeInTheDocument();
   expect(await actions()).toHaveLength(0);
 });
+
+it('热榜支持连续翻页，读完后返回同一批、同一位置，起草后还能回到原文', async () => {
+  render(<App />);
+  await screen.findByText('本次新增 4 条');
+  const board = await mobileBoard();
+  const panel = screen.getByRole('dialog');
+  panel.querySelector('.modal-body')!.scrollTop = 86;
+  const titles = board.getAllByRole('button').map(item => item.textContent);
+  fireEvent.click(board.getByRole('button', { name: /FastAPI/ }));
+  expect(screen.getByRole('button', { name: '上一篇' })).toBeDisabled();
+  await click('下一篇');
+  expect(within(screen.getByRole('dialog')).queryByRole('heading', { name: /FastAPI/ })).toBeNull();
+  await click('上一篇');
+  const swipe = (x: number, y: number) => {
+    const body = screen.getByRole('dialog').querySelector('.discover-detail-modal')!;
+    fireEvent.touchStart(body, { touches: [{ clientX: 160, clientY: 220 }] });
+    fireEvent.touchEnd(body, { changedTouches: [{ clientX: x, clientY: y }] });
+  };
+  swipe(80, 100);
+  expect(screen.getByRole('button', { name: '上一篇' })).toBeDisabled();
+  swipe(60, 225);
+  expect(screen.getByRole('button', { name: '上一篇' })).toBeEnabled();
+  swipe(270, 222);
+  const detail = screen.getByRole('dialog');
+  expect(detail).toHaveTextContent('FastAPI');
+  fireEvent.click(within(detail).getByRole('button', { name: '起草' }));
+  await screen.findByRole('textbox', { name: '稿件正文' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await click('返回');
+  expect(await screen.findByRole('dialog', { name: '选题线索详情' })).toHaveTextContent('FastAPI');
+  await click('关闭');
+  const again = await screen.findByRole('dialog', { name: '为我推荐 Top 10' });
+  expect(within(again).getAllByRole('button').map(item => item.textContent)).toEqual(titles);
+  expect(again.querySelector('.modal-body')!.scrollTop).toBe(86);
+});

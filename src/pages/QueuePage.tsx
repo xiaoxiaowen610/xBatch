@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowUpRight, Check, Copy, FilePenLine, FileText, Plus } from 'lucide-react';
+import { PostLink } from '../components/PostActions';
 import { PageHeader } from '../components/PageHeader';
 import { SchedulePanel, usePlanner, type PlannerProps } from '../components/SchedulePanel';
 import { draftTitle } from '../lib/drafts';
@@ -9,13 +10,14 @@ import type { Draft } from '../types';
 const filters = ['全部', '已就绪', '已排期', '待实测', '待完善', '已发布'] as const;
 
 interface QueuePageProps extends PlannerProps {
+  onOpenX?: (draft: Draft) => void | false;
   onCopy: (draft: Draft) => void;
   onConfirm: (draft: Draft) => void;
   onCombine: (drafts: Draft[]) => Promise<void>;
 }
 
 export function QueuePage(props: QueuePageProps) {
-  const { plan, drafts, onNew, onEdit, onConfirm, onCopy, onActive, onCombine } = props;
+  const { plan, drafts, onNew, onEdit, onConfirm, onCopy, onOpenX, onActive, onCombine } = props;
   const [filter, setFilter] = useState<typeof filters[number]>('全部');
   const [selected, setSelected] = useState<string[]>([]);
   const [combining, setCombining] = useState(false);
@@ -83,7 +85,10 @@ export function QueuePage(props: QueuePageProps) {
               {slot && <button className="text-button" onClick={() => board.open({ kind: 'pick', at: slot.at, assigned: id })}>调整排期</button>}
               <button className="icon-button" title="复制正文" aria-label={`复制 ${draftTitle(draft)}`} onClick={() => onCopy(draft)}><Copy size={17} /></button>
               <button className="icon-button" title="继续编辑" aria-label={`编辑 ${draftTitle(draft)}`} onClick={() => onEdit(id)}><FilePenLine size={17} /></button>
-              {!posted && draft.status === 'ready' && !issue && <button className="button button-primary button-small" onClick={() => onConfirm(draft)}>确认发布</button>}
+              {!posted && draft.status === 'ready' && !issue && <>
+                <button className="button button-small" onClick={() => onConfirm(draft)}>标记已发布</button>
+                {onOpenX && <PostLink draft={draft} onOpenX={onOpenX} />}
+              </>}
             </div>
           </article>;
         })}</div>

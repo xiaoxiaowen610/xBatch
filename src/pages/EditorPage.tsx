@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type ReactNode } from 'react';
-import { ArrowLeft, Bold, BookOpen, Check, Cloud, Code2, Copy, Eye, FileText, Heading2, ImagePlus, Link2, List, Maximize2, Minimize2, Plus, Send, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Bold, BookOpen, Check, Cloud, Code2, Copy, Eye, FileText, Heading2, ImagePlus, Link2, List, Maximize2, Minimize2, Plus, Trash2, X } from 'lucide-react';
 import { AssetDownload } from '../components/AssetDownload';
 import { AssetImage } from '../components/AssetImage';
 import { Modal } from '../components/Modal';
+import { PostLink } from '../components/PostActions';
 import { PageHeader } from '../components/PageHeader';
 import { ReferenceMaterialsPanel } from '../components/ReferenceMaterialsPanel';
 import { SaveStatus } from '../components/Shell';
@@ -27,6 +28,7 @@ interface EditorPageProps {
   onCopy: (draft: Draft, markdown?: boolean) => void;
   onBack: () => void;
   onNew: () => void;
+  onOpenX?: (draft: Draft) => void | false;
   onConfirm: (draft: Draft) => void;
   onToast: (message: string) => void;
 }
@@ -70,11 +72,16 @@ function sameDraftContent(a: Draft, b: Draft) {
     && a.assetIds.every((id, index) => id === b.assetIds[index]);
 }
 
-export function EditorPage({ draft: initialDraft, assets, relatedMaterials = [], onSaveMaterialArticle, recentDrafts = [], readyBlock, onDerive, saveState, online, onSave, onCopy, onBack, onNew, onConfirm, onToast }: EditorPageProps) {
+export function EditorPage({ draft: initialDraft, assets, relatedMaterials = [], onSaveMaterialArticle, recentDrafts = [], readyBlock, onDerive, saveState, online, onSave, onCopy, onBack, onNew, onConfirm, onOpenX, onToast }: EditorPageProps) {
   const [draft, setDraft] = useState(initialDraft);
   const [view, setView] = useState<'write' | 'preview'>('write');
   const [sideTab, setSideTab] = useState<'preview' | 'refs'>('preview');
   const [refsOpen, setRefsOpen] = useState(false);
+  const [metaOpen, setMetaOpen] = useState(false);
+  const cursor = useRef<{ start: number; end: number; body: string } | null>(null);
+  function rememberCursor(field: HTMLTextAreaElement) {
+    cursor.current = { start: field.selectionStart, end: field.selectionEnd, body: field.value };
+  }
   const [focusMode, setFocusMode] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const baselineRef = useRef(initialDraft);
@@ -113,9 +120,10 @@ export function EditorPage({ draft: initialDraft, assets, relatedMaterials = [],
     const clean = snippet.trim();
     if (!clean) return;
     const field = textarea.current;
-    const hasSelection = field && document.activeElement === field;
-    const start = hasSelection ? field.selectionStart : draft.body.length;
-    const end = hasSelection ? field.selectionEnd : draft.body.length;
+    if (field && document.activeElement === field) rememberCursor(field);
+    const selection = cursor.current?.body === draft.body ? cursor.current : null;
+    const start = selection?.start ?? draft.body.length;
+    const end = selection?.end ?? draft.body.length;
     const before = draft.body.slice(0, start);
     const after = draft.body.slice(end);
     const leading = before && !before.endsWith('\n\n') ? (before.endsWith('\n') ? '\n' : '\n\n') : '';
@@ -123,6 +131,7 @@ export function EditorPage({ draft: initialDraft, assets, relatedMaterials = [],
     const body = `${before}${leading}${clean}${trailing}${after}`;
     const nextPos = before.length + leading.length + clean.length;
     setView('write');
+    cursor.current = { start: nextPos, end: nextPos, body };
     update({ ...draft, body });
     if (toastMessage) onToast(toastMessage);
     requestAnimationFrame(() => {
@@ -215,10 +224,9 @@ export function EditorPage({ draft: initialDraft, assets, relatedMaterials = [],
   const showingDesktopRefs = sideTab === 'refs' && view !== 'preview' && relatedMaterials.length > 0;
 
   return <>
-    <div className={view === 'preview' ? 'mobile-hidden' : ''}>
+    <div className="desktop-editor-head">
       <PageHeader title="创作" description={draft.kind === 'long' ? '长文' : '短帖'}>
         <button className="button desktop-action" onClick={onNew}><Plus size={16} />新建</button>
-        <button className="button button-primary" disabled={!draft.body.trim()} onClick={() => onConfirm(draft)}><Send size={16} />确认发布</button>
       </PageHeader>
     </div>
     <div className={`editor-layout ${focusMode ? 'is-focus' : ''}`}>
@@ -237,7 +245,11 @@ export function EditorPage({ draft: initialDraft, assets, relatedMaterials = [],
             </button>
           </div>
         </div>
-        <div className="editor-title-wrap"><input className="editor-title" aria-label="稿件标题" placeholder="给这篇稿件起个标题" value={draft.title} onChange={(event) => update({ ...draft, title: event.target.value })} /><input className="editor-topic" aria-label="所属选题" placeholder="所属选题，例如：X Batch 开发日志" value={draft.topic} onChange={(event) => update({ ...draft, topic: event.target.value })} /></div>
+        {draft.kind === 'short' && <button type="button" className="phone-only editor-meta-toggle"
+          aria-expanded={metaOpen} onClick={() => setMetaOpen(!metaOpen)}>
+          {metaOpen ? '收起标题和选题' : draft.title || draft.topic || '添加标题和选题'} <span>{metaOpen ? '−' : '+'}</span>
+        </button>}
+        <div className={`editor-title-wrap ${draft.kind === 'short' && !metaOpen ? 'mobile-hidden' : ''}`}><input className="editor-title" aria-label="稿件标题" placeholder="给这篇稿件起个标题" value={draft.title} onChange={(event) => update({ ...draft, title: event.target.value })} /><input className="editor-topic" aria-label="所属选题" placeholder="所属选题，例如：X Batch 开发日志" value={draft.topic} onChange={(event) => update({ ...draft, topic: event.target.value })} /></div>
         <div className="editor-toolbar">
           <div className="kind-switch"><button className={draft.kind === 'short' ? 'selected' : ''} onClick={() => update({ ...draft, kind: 'short' })}>短帖</button><button className={draft.kind === 'long' ? 'selected' : ''} onClick={() => update({ ...draft, kind: 'long' })}>长文</button></div>
           <span className="toolbar-divider" />
@@ -267,18 +279,17 @@ export function EditorPage({ draft: initialDraft, assets, relatedMaterials = [],
           />
         </div>
         <div className="editor-write-view">
-          <textarea ref={textarea} className="editor-body" aria-label="稿件正文" placeholder="写下一个发现，或者直接粘贴截图…" value={draft.body} onChange={(event) => update({ ...draft, body: event.target.value })} onPaste={handlePaste} spellCheck="false" />
+          <textarea ref={textarea} className="editor-body"
+            onBlur={event => rememberCursor(event.currentTarget)} onSelect={event => rememberCursor(event.currentTarget)} aria-label="稿件正文" placeholder="写下一个发现，或者直接粘贴截图…" value={draft.body} onChange={(event) => update({ ...draft, body: event.target.value })} onPaste={handlePaste} spellCheck="false" />
           {draftAssets.length > 0 && <div className="editor-assets">{draftAssets.map((asset) => <figure key={asset.id}><AssetImage asset={asset} alt="稿件配图" width={640} height={420} /><button className="asset-remove" aria-label={`移除图片 ${asset.name}`} title="从当前稿件移除，历史发布快照不受影响" onClick={() => update({ ...draft, assetIds: draft.assetIds.filter((id) => id !== asset.id) })}><X size={16} /></button><figcaption><span>{asset.name}</span>{!asset.synced && <Cloud size={13} />}<AssetDownload asset={asset} label="保存" /></figcaption></figure>)}</div>}
         </div>
-        {readyBlock && <p className="writing-block">{readyBlock}</p>}
-        <div className="editor-bottom between"><span className="muted small">{draft.body.length} 字 · 支持 Markdown 与粘贴截图</span><div className="row"><button className="button button-small" onClick={() => onCopy(draft)}><Copy size={15} />复制</button>{draft.status === 'ready' && !readyBlock ? <span className="tag tag-green"><Check size={13} />已就绪</span> : <button className="button button-primary button-small" disabled={Boolean(readyBlock)} onClick={() => void markReady().catch(() => onToast('保存失败，请复制正文备份后重试'))}>标为就绪</button>}</div></div>
       </section>
       {!focusMode && (
         <aside className={`panel editor-preview ${view === 'write' ? 'mobile-hidden' : ''}`}>
           {view === 'preview' && (
             <div className="preview-mobile-head between">
               <button type="button" className="text-button" onClick={() => openView('write')}><ArrowLeft size={15} />返回编辑</button>
-              <button type="button" className="button button-primary button-small" disabled={!draft.body.trim()} onClick={() => onConfirm(draft)}><Send size={14} />确认发布</button>
+              <span className="muted small">{draft.body.length} 字</span>
             </div>
           )}
           <div className="preview-head between">
@@ -329,21 +340,20 @@ export function EditorPage({ draft: initialDraft, assets, relatedMaterials = [],
               <p className="quiet-note">预览仅用于检查换行与图片，实际样式以 X 为准。</p>
             </div>
           )}
-          {view === 'preview' && (
-            <div className="preview-mobile-actions between">
-              <span className="muted small">{draft.body.length} 字 · {draft.kind === 'long' ? '长文' : '短帖'}</span>
-              <div className="row">
-                <button type="button" className="button button-small" onClick={() => onCopy(draft)}><Copy size={15} />复制</button>
-                {draft.status === 'ready' && !readyBlock ? (
-                  <span className="tag tag-green"><Check size={13} />已就绪</span>
-                ) : (
-                  <button type="button" className="button button-primary button-small" disabled={Boolean(readyBlock)} onClick={() => void markReady().catch(() => onToast('保存失败，请复制正文备份后重试'))}>标为就绪</button>
-                )}
-              </div>
-            </div>
-          )}
         </aside>
       )}
+    </div>
+    {readyBlock && draft.body.trim() && <p className="writing-block">{readyBlock}</p>}
+    <div className="editor-bottom between">
+      <span className="muted small">{draft.body.length} 字{draft.assetIds.length ? ' · 配图请在 X 添加' : ' · 支持 Markdown 与粘贴截图'}</span>
+      <div className="row">
+        <button className="button button-small editor-copy" aria-label="复制" onClick={() => onCopy(draft)}><Copy size={15} /><span>复制</span></button>
+        {draft.status === 'ready' && !readyBlock ? <span className="tag tag-green"><Check size={13} />已就绪</span> :
+          <button className="button button-small" disabled={Boolean(readyBlock) || !draft.body.trim()}
+            onClick={() => void markReady().catch(() => onToast('保存失败，请复制正文备份后重试'))}>标为就绪</button>}
+        <button className="button button-small" disabled={!draft.body.trim()} onClick={() => onConfirm(draft)}>标记已发布</button>
+        {onOpenX && <PostLink draft={draft} blocked={readyBlock} onOpenX={onOpenX} />}
+      </div>
     </div>
     {draft.assetIds.length > 0 && <p className={`editor-retention ${view === 'preview' ? 'mobile-hidden' : ''}`}><Trash2 size={13} />移除配图只影响当前稿件，已发布记录仍保留原图。</p>}
     {refsOpen && relatedMaterials.length > 0 && (
