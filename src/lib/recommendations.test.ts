@@ -71,7 +71,7 @@ it('额外关注词优先，屏蔽词与零权重连探索位也会排除，旧�
   const settings = parseSubscriptionSettings(JSON.stringify({ interests: {
     weights: { coding: -1, agents: 120 }, keywords: ['陶瓷', 123, '融资'], blocked: ['融资'],
   } }));
-  expect(settings.interests?.weights).toMatchObject({ coding: 0, agents: 100, indie: 90 });
+  expect(settings.interests?.weights).toMatchObject({ coding: 0, agents: 100, indie: 75 });
   const pool = [candidate('code', 'Codex'), candidate('clay', '陶瓷外壳'), candidate('fund', '融资'), candidate('web', 'Vue')];
   expect(rank(pool, { settings }).top.map(c => c.id)).toEqual(['clay', 'web']);
   expect(parseProfile(parseSubscriptionSettings('{}').interests).weights.coding).toBe(100);
@@ -118,4 +118,33 @@ it('给有价值的新方向留出两席，去掉屏蔽来源、已忽略与到�
   expect(top.filter(c => c.recommendation?.exploration).map(c => c.id)).toEqual(['video', 'web']);
   settings.ignoreFeedback.prev = { reason: '不感兴趣', topicTag: 'AI 编程', title: 'Codex CLI', createdAt: at };
   expect(rank(core, { settings }).top[0].recommendation!.score).toBeLessThan(top[0].recommendation!.score);
+});
+
+it('Agent、提示词与 AI 热点新闻优先于 Product Hunt，且限制 Product Hunt 不刷屏', () => {
+  const phLaunches = Array.from({ length: 8 }, (_, i) => candidate('ph-' + i, `Toolify ${i}：AI productivity SaaS`, {
+    source: 'ProductHunt',
+    bucket: 'coding_tools',
+    risingScore: 48 - i * 2,
+    topicTag: '建站',
+  }));
+  const priorityItems = [
+    candidate('agent-item', 'Claude Skills 多 Agent 自动化工作流实战', { source: 'GitHub', category: 'opensource', risingScore: 80 }),
+    candidate('prompt-item', 'System Prompt 提示词工程完整模板', { source: 'HN', category: 'prompt', risingScore: 70 }),
+    candidate('news-item', 'OpenAI 发布新一代推理大模型', { source: 'AIHOT', rank: 1, heat: 95 }),
+    candidate('hn-item', 'DeepSeek 开源模型基准评测', { source: 'HN', risingScore: 90 }),
+    candidate('official-item', 'Anthropic 官方更新 Claude Code 子代理能力', { source: '官方', risingScore: 75 }),
+    candidate('hf-item', 'Qwen 新开源视觉模型上线 HuggingFace', { source: 'HuggingFace', risingScore: 85 }),
+    candidate('gh-item', '开源 MCP Server 调试工具集', { source: 'GitHub', category: 'opensource', risingScore: 65 }),
+    candidate('aihot-2', 'Gemini 新多模态接口更新', { source: 'AIHOT', rank: 2, heat: 88 }),
+    candidate('aihot-3', 'Claude 长上下文提示词实战指南', { source: 'AIHOT', rank: 3, heat: 84 }),
+    candidate('hn-2', 'LangGraph 生产级智能体踩坑复盘', { source: 'HN', risingScore: 60 }),
+  ];
+  const settings = { ...defaultSubscriptionSettings(), interests: parseProfile(), dailyLimit: 12 };
+  const { items, top } = rank([...phLaunches, ...priorityItems], { settings });
+  expect(items.slice(0, 5).map(c => c.source)).not.toContain('ProductHunt');
+  expect(top.filter(c => c.source === 'ProductHunt').length).toBeLessThanOrEqual(1);
+  expect(items.filter(c => c.source === 'ProductHunt').length).toBeLessThanOrEqual(2);
+  // Bare English "prompt" in non-tech news must not false-match Prompts interest.
+  const generic = rank([candidate('non-tech', 'Storm prompts city response', { source: 'Bluesky', topicTag: '效率工具' })]).top[0];
+  expect(generic.recommendation?.focus).not.toBe('提示词与工程');
 });

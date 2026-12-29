@@ -236,14 +236,14 @@ export function DiscoverPage({
   const livePool = useMemo(() => {
     // Round-robin interleave with real-time rising velocity sources leading ahead of slower macro headlines
     const priorityOrder: (typeof SOURCE_DEFS)[number]['id'][] = [
+      'aihot',
       'hacker_news',
       'trend_snapshot',
+      'official_releases',
       'github_projects',
       'huggingface_trending',
-      'product_hunt',
-      'aihot',
-      'official_releases',
       'official_rss',
+      'product_hunt',
     ];
     const buckets: DiscoverCandidate[][] = [];
     const liveHn = new Set(sourceStates.hacker_news.paused ? [] : sourceStates.hacker_news.candidates.map(item => item.id));

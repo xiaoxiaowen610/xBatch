@@ -104,11 +104,16 @@ function creationValue(item: DiscoverCandidate) {
   const { format } = classifyCandidate(item);
   const title = item.title;
   if (format === '教程' || /\/(tutorials?|guides?|quickstart)\b/i.test(item.url)) return { points: 20, reason: '有可复现教程' };
+  if (format === '提示词') return { points: 19, reason: '有可直接复用的提示词' };
   if (format === '开源项目') return { points: 18, reason: '有开源项目可试用' };
   if (format === '经验分享' || /\b(using .+ for|demo|case study)\b|案例|演示/i.test(title)) return { points: 18, reason: '有具体实测案例' };
-  if (format === '工具' || format === '提示词' || item.source === 'HuggingFace') return { points: 16, reason: '可做工具演示' };
+  if (item.source === 'ProductHunt') return { points: 10, reason: 'Product Hunt 新品待实测' };
+  if (format === '工具' || item.source === 'HuggingFace') return { points: 16, reason: '可做工具演示' };
+  if (format === '新闻' || item.source === '官方' || (item.source === 'AIHOT' && Boolean(item.rank))) {
+    return { points: 14, reason: 'AI 热点动态可快速跟进' };
+  }
   if ((item.aggregatedCount || 1) > 1) return { points: 12, reason: '有多个出处可交叉核对' };
-  if (item.source === 'X' && sampleId(item)) return { points: 6, reason: '含样本原帖' };
+  if (item.source === 'X' && sampleId(item)) return { points: 10, reason: '含 X 样本原帖' };
   return { points: 4, reason: '待核实的动态' };
 }
 
@@ -222,17 +227,51 @@ export function rankByInterest(pool: DiscoverCandidate[], ctx: PersonalizationCo
 
 export function pickRecommendations(ranked: Scored[], limit: number): Scored[] {
   const count = Math.min(ranked.length, limit);
-  const core = ranked.slice(0, count - Math.floor(count / 5));
+  const coreTarget = count - Math.floor(count / 5);
+  const maxPh = limit <= 10 ? 1 : 2;
+  const core: Scored[] = [];
+  const deferredPh: Scored[] = [];
+  let phCount = 0;
+  for (const item of ranked) {
+    if (core.length >= coreTarget) break;
+    if (item.source === 'ProductHunt') {
+      if (phCount >= maxPh) {
+        deferredPh.push(item);
+        continue;
+      }
+      phCount += 1;
+    }
+    core.push(item);
+  }
+  if (core.length < coreTarget) {
+    core.push(...deferredPh.slice(0, coreTarget - core.length));
+  }
+  const coreIds = new Set(core.map(c => c.id));
+  const pool = ranked.filter(c => !coreIds.has(c.id));
   const focuses = new Set(core.map(item => item.recommendation.focus));
   const extra: Scored[] = [];
-  for (const item of ranked.slice(core.length)) {
+  for (const item of pool) {
     if (core.length + extra.length >= count) break;
     const r = item.recommendation;
+    if (item.source === 'ProductHunt' && phCount >= maxPh) continue;
     if (focuses.has(r.focus) || r.penalty || (r.practical < 12 && r.momentum < 8)) continue;
     focuses.add(r.focus);
+    if (item.source === 'ProductHunt') phCount += 1;
     extra.push({ ...item, recommendation: { ...r, exploration: true } });
   }
   const used = new Set(extra.map(c => c.id));
-  const rest = ranked.slice(core.length).filter(c => !used.has(c.id));
-  return [...core, ...rest.slice(0, count - core.length - extra.length), ...extra];
+  const remaining = pool.filter(c => !used.has(c.id));
+  const fillNeeded = count - core.length - extra.length;
+  const fill: Scored[] = [];
+  for (const item of remaining) {
+    if (fill.length >= fillNeeded) break;
+    if (item.source === 'ProductHunt' && phCount >= maxPh) continue;
+    if (item.source === 'ProductHunt') phCount += 1;
+    fill.push(item);
+  }
+  if (fill.length < fillNeeded) {
+    const fillIds = new Set(fill.map(c => c.id));
+    fill.push(...remaining.filter(c => !fillIds.has(c.id)).slice(0, fillNeeded - fill.length));
+  }
+  return [...core, ...fill, ...extra];
 }

@@ -63,7 +63,7 @@ it('修改偏好并重开仍生效，综合榜和两小时榜保留原排名，�
   await click('本批标为已读');
   expect(await actions()).toHaveLength(0);
   await click('调整偏好');
-  expect(screen.getAllByRole('slider')).toHaveLength(9);
+  expect(screen.getAllByRole('slider')).toHaveLength(10);
   fireEvent.change(screen.getByLabelText('AI 编程权重'), { target: { value: '0' } });
   fireEvent.change(screen.getByLabelText('额外关注词'), { target: { value: 'NVIDIA' } });
   fireEvent.change(screen.getByLabelText('屏蔽词'), { target: { value: 'FastAPI，广告' } });

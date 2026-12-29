@@ -452,8 +452,8 @@ export async function loadProductHuntDaily(now = new Date()): Promise<DiscoverCa
     const shortTitle = entry.title.slice(0, 42);
     const slug = (entry.id || normalizedUrl).slice(-32).replace(/[^a-z0-9]/gi, '-');
     const risingScore = Math.max(
-      40,
-      Math.round((meta.dayGroup === '今天' ? 92 : 72) + (isAiOrDev ? 16 : 0) - index * 3),
+      15,
+      Math.round((meta.dayGroup === '今天' ? 40 : 26) + (isAiOrDev ? 10 : 0) - index * 2),
     );
     const channels: DiscoverCandidate['channels'] = ['实用教程'];
     if (benefit) channels.push('福利资源');
@@ -488,7 +488,7 @@ export async function loadProductHuntDaily(now = new Date()): Promise<DiscoverCa
       artKind: isVideoOrImage ? 'video_consistency' : 'code',
     });
 
-    if (candidates.length >= 12) break;
+    if (candidates.length >= 6) break;
   }
 
   return candidates;
