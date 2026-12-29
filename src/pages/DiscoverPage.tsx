@@ -52,6 +52,7 @@ import {
   type DiscoverFilters,
 } from '../lib/discover';
 import { classifyCandidate, FORMATS } from '../lib/discoverClassification';
+import { xPostId } from '../lib/fxTwitter';
 import { benefitStatusLabel, isBenefitExpired } from '../lib/materials';
 import type { Entries } from '../lib/routine';
 import {
@@ -127,7 +128,7 @@ export function DiscoverPage({
   const tabStrip = useRef<HTMLDivElement>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [detailCandidate, setDetailCandidate] = useState<DiscoverCandidate | null>(null);
-  const [board, setBoard] = useState<'personal' | 'hot' | 'trends'>('personal');
+  const [board, setBoard] = useState<'personal' | 'x' | 'hot' | 'trends'>('personal');
   const [profileOpen, setProfileOpen] = useState(false);
   const [rankModalOpen, setRankModalOpen] = useState(false);
   const [channelModalOpen, setChannelModalOpen] = useState(false);
@@ -295,16 +296,42 @@ export function DiscoverPage({
 
   const trendState = sourceStates.trend_snapshot;
   const canShowTrends = !useSeedView && !trendState.paused;
+  const isXBoard = !useSeedView && board === 'x';
   const isTrendBoard = canShowTrends && board === 'trends';
   const isPersonal = !useSeedView && settings.personalizedOrder && board === 'personal';
   const boardTitle = useSeedView ? 'AI 热点榜' : isPersonal ? '为我推荐 Top 10'
-    : isTrendBoard ? '两小时上升榜' : '全网飙升 Top 10';
+    : isXBoard ? 'X 热门原帖' : isTrendBoard ? '两小时上升榜' : '全网飙升 Top 10';
   const visibleBySource = (item: DiscoverCandidate) =>
     !blockedSet.has(item.author.trim().toLowerCase()) && !blockedSet.has(item.source.toLowerCase());
   const unblockedCandidates = useMemo(() => rawCandidates.filter(visibleBySource), [blockedSet, rawCandidates]);
+  const xRankItems = useMemo(() => {
+    const seenPosts = new Set<string>();
+    const list: DiscoverCandidate[] = [];
+    const candidates = unblockedCandidates.filter(item => {
+      if (item.source !== 'X' && !item.channels.includes('X 社区')) return false;
+      if (mutedSet.has(item.id)) return false;
+      const saved = materials.find(m => !m.deletedAt && (m.discoverId === item.id || m.normalizedUrl === item.normalizedUrl));
+      return !isBenefitExpired(saved || item);
+    });
+    candidates.sort((a, b) => {
+      const aHasPost = Number(a.author.startsWith('@') || a.source !== 'X');
+      const bHasPost = Number(b.author.startsWith('@') || b.source !== 'X');
+      if (aHasPost !== bHasPost) return bHasPost - aHasPost;
+      return (b.risingScore ?? b.heat ?? 0) - (a.risingScore ?? a.heat ?? 0);
+    });
+    for (const item of candidates) {
+      const postId = xPostId(item.url) || item.relatedSources?.map(s => xPostId(s.url)).find(Boolean);
+      const dedupeKey = postId ? `x:${postId}` : item.eventId;
+      if (seenPosts.has(dedupeKey)) continue;
+      seenPosts.add(dedupeKey);
+      list.push(item);
+      if (list.length >= 15) break;
+    }
+    return list;
+  }, [unblockedCandidates, mutedSet, materials]);
   const rankPool = useMemo(
-    () => isTrendBoard ? trendState.candidates.filter(visibleBySource) : unblockedCandidates,
-    [blockedSet, isTrendBoard, trendState.candidates, unblockedCandidates],
+    () => isXBoard ? xRankItems : isTrendBoard ? trendState.candidates.filter(visibleBySource) : unblockedCandidates,
+    [blockedSet, isXBoard, isTrendBoard, trendState.candidates, unblockedCandidates, xRankItems],
   );
   const hotRanks = useMemo(() => buildHotRankList(rankPool.filter(item => {
     if (mutedSet.has(item.id)) return false;
@@ -400,7 +427,7 @@ export function DiscoverPage({
     [materials],
   );
 
-  const rankedItems = isPersonal ? forYouResult.top : hotRanks.flatMap(entry =>
+  const rankedItems = isPersonal ? forYouResult.top : isXBoard ? xRankItems : hotRanks.flatMap(entry =>
     rankPool.find(item => item.id === entry.candidateId) ?? []);
   const openDetail = (item: DiscoverCandidate, origin: 'stream' | 'mobileRank' | 'desktopRank' = 'stream') => {
     lockBatch();
@@ -460,6 +487,7 @@ export function DiscoverPage({
   const renderRankList = (mobile = false) => {
     const snapshot = mobile && reading?.fromBoard ? reading : null;
     const personalRows = snapshot?.items ?? forYouResult.top;
+    const xRows = snapshot?.items ?? xRankItems;
     const hotRows = snapshot?.ranks ?? hotRanks;
     const changeBoard = (next: typeof board) => {
       setReading(null);
@@ -472,7 +500,8 @@ export function DiscoverPage({
           <div className="rank-switch" role="group" aria-label="切换榜单">
             <button type="button" aria-pressed={isPersonal}
               onClick={() => settings.personalizedOrder ? changeBoard('personal') : adjustProfile()}>为我推荐</button>
-            <button type="button" aria-pressed={!isTrendBoard && !isPersonal} onClick={() => changeBoard('hot')}>综合榜</button>
+            <button type="button" aria-pressed={isXBoard} onClick={() => changeBoard('x')}>X 热门</button>
+            <button type="button" aria-pressed={!isTrendBoard && !isPersonal && !isXBoard} onClick={() => changeBoard('hot')}>综合榜</button>
             {canShowTrends && <button type="button" aria-pressed={isTrendBoard} onClick={() => changeBoard('trends')}>两小时上升榜</button>}
           </div>
         )}
@@ -480,6 +509,11 @@ export function DiscoverPage({
           <div className="between rec-options">
             <span className="muted tiny">{forYouResult.sampleCount ? `${forYouResult.sampleCount} 条本机记录` : '按兴趣权重推荐'}</span>
             <button type="button" className="text-button tiny" onClick={adjustProfile}><SlidersHorizontal size={13} />调整偏好</button>
+          </div>
+        )}
+        {isXBoard && (
+          <div className="rank-sample-note muted tiny" aria-live="polite">
+            <span>汇总 X 科技圈趋势原帖与精选 X 线索（点条目直接站内读全文）</span>
           </div>
         )}
         {isTrendBoard && (
@@ -514,8 +548,25 @@ export function DiscoverPage({
               <small>{item.recommendation?.score} 分</small>
             </button>
           ))}
-          {!isPersonal && !hotRows.length && <p className="muted small">暂无可见榜单条目</p>}
-          {!isPersonal && hotRows.map((entry) => (
+          {isXBoard && !xRows.length && <p className="muted small">
+            {updatingSource || !loaded ? '正在拉取 X 科技圈原帖…' : '暂无 X 热门帖子，可点击「更新全部」刷新或检查两小时上升榜信源。'}
+          </p>}
+          {isXBoard && xRows.map((item, index) => (
+            <button type="button" key={item.id} className="personal-rank-row" onClick={() => {
+              openDetail(item, mobile ? 'mobileRank' : 'desktopRank');
+            }}>
+              <em className={index < 3 ? `rank-top-${index + 1}` : ''}>{index + 1}</em>
+              <span className="personal-rank-copy">
+                <span>{item.shortTitle || item.title}</span>
+                <span className="personal-rank-reason">
+                  {item.author} · {item.query || item.topicTag} · {item.publishedLabel}
+                </span>
+              </span>
+              <small>{(item.velocityLabel || '').replace(/^[^\p{L}\p{N}+↑↓-]+/u, '').trim() || (item.heat ? `${item.heat} 信号` : 'X')}</small>
+            </button>
+          ))}
+          {!isPersonal && !isXBoard && !hotRows.length && <p className="muted small">暂无可见榜单条目</p>}
+          {!isPersonal && !isXBoard && hotRows.map((entry) => (
             <button
               key={entry.candidateId}
               type="button"
@@ -535,14 +586,14 @@ export function DiscoverPage({
         </div>
         {isPersonal ? <div className="discover-rank-foot">点开看评分明细和建议选题 · 最多 20% 用于探索</div> :
         <div className="discover-rank-foot between">
-          <span>{useSeedView ? '示例热度 · 非 X 曝光' : isTrendBoard ? 'X 仅统计科技圈样本' : '多源综合流速'}</span>
+          <span>{useSeedView ? '示例热度 · 非 X 曝光' : isXBoard ? '科技圈样本原帖 · 点开直读' : isTrendBoard ? 'X 仅统计科技圈样本' : '多源综合流速'}</span>
           {useSeedView ? (
             <a href="https://aihot.news/hot" target="_blank" rel="noopener noreferrer" className="origin-link">
               AIHOT <ExternalLink size={12} />
             </a>
           ) : (
-            isTrendBoard
-              ? <a href="https://trends24.in/" target="_blank" rel="noopener noreferrer" className="origin-link">查看 Trends24 <ExternalLink size={12} /></a>
+            isTrendBoard || isXBoard
+              ? <a href="https://www.techtwitter.com/twitter-trending" target="_blank" rel="noopener noreferrer" className="origin-link">Tech Twitter <ExternalLink size={12} /></a>
               : <span className="muted tiny">非 X 曝光</span>
           )}
         </div>}
@@ -1035,9 +1086,9 @@ export function DiscoverPage({
           <div className="panel discover-rank-panel">
             <div className="between">
               <h2 className="row">
-                {isPersonal ? <Sparkles size={19} className="rec-icon" /> : <Flame size={20} className="flame-icon" />}{boardTitle}
+                {isPersonal ? <Sparkles size={19} className="rec-icon" /> : isXBoard ? <XLogo /> : <Flame size={20} className="flame-icon" />}{boardTitle}
               </h2>
-              <span className="muted tiny">{useSeedView ? '示例榜单' : isPersonal ? '本机评分' : isTrendBoard ? '每两小时采集' : '跨源实时流速'}</span>
+              <span className="muted tiny">{useSeedView ? '示例榜单' : isPersonal ? '本机评分' : isXBoard ? 'X 科技圈原帖' : isTrendBoard ? '每两小时采集' : '跨源实时流速'}</span>
             </div>
             {renderRankList(false)}
           </div>

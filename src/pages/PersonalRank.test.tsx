@@ -77,6 +77,9 @@ it('修改偏好并重开仍生效，综合榜和两小时榜保留原排名，�
   const board = await mobileBoard();
   expect(board.getByRole('button', { name: /NVIDIA/ })).toHaveTextContent(/^1NVIDIA/);
   expect(board.queryByRole('button', { name: /Codex|FastAPI/ })).toBeNull();
+  fireEvent.click(board.getByRole('button', { name: 'X 热门' }));
+  expect(board.getByRole('button', { name: /NVIDIA/ })).toBeInTheDocument();
+  expect(board.queryByRole('button', { name: /FastAPI/ })).toBeNull();
   fireEvent.click(board.getByRole('button', { name: '综合榜' }));
   expect(board.getByRole('button', { name: /Codex/ })).toBeInTheDocument();
   fireEvent.click(board.getByRole('button', { name: '两小时上升榜' }));

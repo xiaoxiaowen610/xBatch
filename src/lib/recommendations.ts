@@ -148,8 +148,10 @@ export function rankByInterest(pool: DiscoverCandidate[], ctx: PersonalizationCo
     const source = list.map(c => saved.get(c.normalizedUrl)?.article)
       .find(a => a && (!sample || a.xPost?.id === sample));
     const article = source?.markdown.slice(0, 600) || '';
-    // HN/X summaries contain rank and sampling boilerplate, not the article.
-    const description = item.source === 'X' || item.source === 'HN' ? '' : (item.excerpt || item.summary).slice(0, 450);
+    // HN summaries and un-enriched X trend boilerplate do not contain article text.
+    const rawSummary = item.excerpt || item.summary;
+    const isBoilerplateX = item.source === 'X' && rawSummary.startsWith('X 科技圈样本第 ');
+    const description = item.source === 'HN' || isBoilerplateX ? '' : rawSummary.slice(0, 450);
     const raw = [titles, description, article].join(' ');
     const text = clean(raw);
     const hits = matchInterests(text, raw);

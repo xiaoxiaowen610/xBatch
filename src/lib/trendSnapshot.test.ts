@@ -151,3 +151,82 @@ it('过期、缺时间或跨域失败的补采都不会伪造实时信号', asyn
     expect(result.warning).toContain('X 已过期（上次采样');
   }
 });
+
+it('采集脚本合并飙升榜并用 FxTwitter 补全 X 原帖正文、长文标题与互动数', async () => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('sort=volume')) {
+      return Response.json({
+        source: 'tracked_graph',
+        rows: [
+          { entity: { name: 'Anthropic' }, volume: 26, latest: { xPostId: '2137809568381927756' } },
+        ],
+      });
+    }
+    if (url.includes('sort=growth')) {
+      return Response.json({
+        source: 'tracked_graph',
+        rows: [
+          { entity: { name: 'Claude Desktop' }, volume: 12, latest: { xPostId: '2137809568381929999' } },
+        ],
+      });
+    }
+    if (url.includes('api.fxtwitter.com/2/thread/2137809568381927756')) {
+      return Response.json({
+        status: {
+          id: '2137809568381927756',
+          text: 'Anthropic shipped a silent client check and removed it after developer backlash.',
+          author: { screen_name: 'GergelyOrosz', name: 'Gergely Orosz' },
+          likes: 1850,
+          views: 125000,
+          bookmarks: 420,
+          created_timestamp: Math.floor(t0.getTime() / 1000) - 1800,
+        },
+      });
+    }
+    if (url.includes('api.fxtwitter.com/2/thread/2137809568381929999')) {
+      return Response.json({
+        status: {
+          id: '2137809568381929999',
+          text: 'https://x.com/i/article/1',
+          article: {
+            title: 'Claude Skills 实战：如何拆解复杂 Agent 工作流',
+            preview_text: '实测 14 个真实任务后，总结出最稳的 SKILL.md 目录结构与提示词边界。',
+          },
+          author: { screen_name: 'ai_builder', name: 'AI Builder' },
+          likes: 640,
+          views: 42000,
+          created_timestamp: Math.floor(t0.getTime() / 1000) - 900,
+        },
+      });
+    }
+    if (url.includes('bsky.app')) return Response.json({ topics: [] });
+    if (url.endsWith('/topstories.json')) return Response.json([1]);
+    return Response.json({ id: 1, title: 'AI compiler', type: 'story', score: 100, descendants: 10, by: 'a' });
+  });
+
+  const snapshot = await collectTrends(undefined, fetcher, t0);
+  expect(snapshot.feeds.X?.items).toHaveLength(2);
+  expect(snapshot.feeds.X?.items[0]).toMatchObject({
+    title: 'Anthropic',
+    postHandle: 'GergelyOrosz',
+    postLikes: 1850,
+    postViews: 125000,
+  });
+  expect(snapshot.feeds.X?.items[1]).toMatchObject({
+    title: 'Claude Desktop',
+    postHandle: 'ai_builder',
+    postArticleTitle: 'Claude Skills 实战：如何拆解复杂 Agent 工作流',
+  });
+
+  const parsed = parseTrendSnapshot(snapshot, t0);
+  const regular = parsed.candidates.find(c => c.author === '@GergelyOrosz')!;
+  const article = parsed.candidates.find(c => c.author === '@ai_builder')!;
+  expect(regular.title).toContain('@GergelyOrosz');
+  expect(regular.title).toContain('Anthropic shipped a silent client check');
+  expect(regular.excerpt).toContain('1.9K 赞');
+  expect(regular.relatedSources?.[0]?.url).toBe('https://x.com/GergelyOrosz/status/2137809568381927756');
+  expect(article.title).toBe('Claude Skills 实战：如何拆解复杂 Agent 工作流（X 长文 · Claude Desktop）');
+  expect(article.shortTitle).toContain('X 长文');
+  expect(article.excerpt).toContain('SKILL.md');
+});

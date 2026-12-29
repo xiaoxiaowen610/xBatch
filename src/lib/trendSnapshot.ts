@@ -18,6 +18,15 @@ export interface TrendRow {
   previousVolume?: number;
   previousComments?: number;
   postId?: string;
+  postHandle?: string;
+  postAuthorName?: string;
+  postArticleTitle?: string;
+  postText?: string;
+  postLikes?: number;
+  postViews?: number;
+  postReposts?: number;
+  postBookmarks?: number;
+  postPublishedAt?: string;
   feedPath?: string;
   url?: string;
   author?: string;
@@ -43,15 +52,38 @@ const time = (at: string) => new Date(at).toLocaleString('zh-CN', {
   month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
 });
 
+function compactCount(n: number): string {
+  if (n >= 100_000) return `${(n / 10_000).toFixed(0)}万`;
+  if (n >= 10_000) return `${(n / 10_000).toFixed(1).replace(/\.0$/, '')}万`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+  return String(n);
+}
+
+function firstPostHeadline(raw: string): string {
+  const cleaned = raw
+    .replace(/https?:\/\/t\.co\/\S+/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const sentence = cleaned.split(/(?:[。！？\n]|(?:\.\s+))/)[0]?.trim() || cleaned;
+  return (sentence.length >= 12 ? sentence : cleaned).slice(0, 72);
+}
+
 function trendLinks(source: TrendSource, row: TrendRow) {
   const query = encodeURIComponent(row.title);
   const relatedSources: NonNullable<DiscoverCandidate['relatedSources']> = [];
   if (source === 'X') {
+    const handle = typeof row.postHandle === 'string' && /^[A-Za-z0-9_]{1,15}$/.test(row.postHandle) ? row.postHandle : '';
+    const postAuthor = handle ? `@${handle}` : 'Tech Twitter';
     if (typeof row.postId === 'string' && /^\d{1,20}$/.test(row.postId)) {
-      relatedSources.push({ source, author: 'Tech Twitter', title: '样本中最近的原帖', url: 'https://x.com/i/status/' + row.postId });
+      relatedSources.push({
+        source,
+        author: postAuthor,
+        title: row.postArticleTitle ? 'X 原文长文' : handle ? '样本原帖' : '样本中最近的原帖',
+        url: `https://x.com/${handle || 'i'}/status/${row.postId}`,
+      });
     }
     relatedSources.push({ source, author: 'Tech Twitter', title: '查看科技圈样本榜', url: 'https://www.techtwitter.com/twitter-trending' });
-    return { url: 'https://x.com/search?q=' + query, author: 'Tech Twitter', relatedSources };
+    return { url: 'https://x.com/search?q=' + query, author: postAuthor, relatedSources };
   }
   if (source === 'Bluesky') {
     if (typeof row.feedPath === 'string' && /^\/profile\/[\w.:-]+\/feed\/[\w.-]+$/.test(row.feedPath)) {
@@ -71,7 +103,12 @@ function toCandidate(source: TrendSource, feed: TrendFeed, row: TrendRow, now: D
     || !validNumber(row.rank) || row.rank < 1 || row.rank > 50
     || (source === 'HN' && !/^\d+$/.test(row.id))
     || (source !== 'Bluesky' && !validNumber(row.volume))) return;
-  const timing = dateMeta(new Date(source === 'HN' && row.publishedAt ? row.publishedAt : feed.sampledAt), now);
+  const effectiveTime = source === 'HN' && row.publishedAt
+    ? row.publishedAt
+    : source === 'X' && row.postPublishedAt
+      ? row.postPublishedAt
+      : feed.sampledAt;
+  const timing = dateMeta(new Date(effectiveTime), now) ?? dateMeta(new Date(feed.sampledAt), now);
   if (!timing) return;
   const { url, author, relatedSources } = trendLinks(source, row);
   const id = source === 'HN' ? 'hn-' + row.id : 'trend-' + source + '-' + encodeURIComponent(row.id);
@@ -88,27 +125,62 @@ function toCandidate(source: TrendSource, feed: TrendFeed, row: TrendRow, now: D
   const badge = feed.stale ? '上次快照' : !compare ? '首采' : !matched
     ? feed.previousPartial ? '暂无对照' : '新入榜'
     : changes.find(change => /^[↑+]/.test(change)) || changes[0] || '持平';
-  const summary = source === 'X' ? `X 科技圈样本第 ${row.rank} · 近 24 小时 ${row.volume} 帖`
+
+  const articleTitle = source === 'X' && typeof row.postArticleTitle === 'string' ? row.postArticleTitle.trim() : '';
+  const postText = source === 'X' && typeof row.postText === 'string' ? row.postText.trim() : '';
+  const hasPostPreview = source === 'X' && Boolean(articleTitle || postText);
+  const postLikes = validNumber(row.postLikes) ? row.postLikes : 0;
+  const postViews = validNumber(row.postViews) ? row.postViews : 0;
+  const postBookmarks = validNumber(row.postBookmarks) ? row.postBookmarks : 0;
+  const metrics = [
+    postLikes > 0 ? `${compactCount(postLikes)} 赞` : '',
+    postViews > 0 ? `${compactCount(postViews)} 浏览` : '',
+    postBookmarks > 0 ? `${compactCount(postBookmarks)} 收藏` : '',
+  ].filter(Boolean);
+
+  const summary = source === 'X'
+    ? (hasPostPreview ? (postText || articleTitle) : `X 科技圈样本第 ${row.rank} · 近 24 小时 ${row.volume} 帖`)
     : source === 'HN' ? `HN 热门第 ${row.rank} · ${row.volume} 分 · ${row.comments ?? 0} 评`
     : `Bluesky 热门列表第 ${row.rank}`;
   const detail = matched ? `对比 ${time(feed.previousAt!)}，${changes.join('，') || '持平'}` : badge;
   // Normalize by actual elapsed time. A first observation only gets a position score.
   const change = matched ? (Math.max(0, gain) * 5 + Math.log2(1 + Math.max(0, delta) + Math.max(0, comments)) * 7) * 2 / interval : 0;
-  const risingScore = feed.stale ? 0 : Math.round(51 - row.rank + Math.min(180, change) + (badge === '新入榜' ? 18 : 0));
-  const topicTag = inferTopic(row.title);
+  const postBonus = hasPostPreview
+    ? Math.min(25, Math.round(Math.log2(1 + postLikes + postBookmarks * 2) * 2.5)) + (articleTitle ? 12 : 0)
+    : 0;
+  const risingScore = feed.stale ? 0 : Math.round(51 - row.rank + Math.min(180, change) + (badge === '新入榜' ? 18 : 0) + postBonus);
+  const topicTag = inferTopic([row.title, articleTitle, postText].filter(Boolean).join(' '));
+  const headline = hasPostPreview ? (articleTitle || firstPostHeadline(postText)) : '';
+  const displayTitle = hasPostPreview
+    ? (articleTitle ? `${articleTitle}（X 长文 · ${row.title}）` : `${row.title} · ${author}：${headline}`)
+    : row.title;
+  const shortTitle = hasPostPreview
+    ? (articleTitle ? `X 长文 · ${articleTitle}` : `${author}：${headline}`).slice(0, 64)
+    : row.title.slice(0, 64);
+  const excerpt = hasPostPreview
+    ? [
+        postText || articleTitle,
+        `X 科技圈 #${row.rank}「${row.title}」` + (metrics.length ? ` · ${metrics.join(' · ')}` : ` · 近 24 小时 ${row.volume} 帖`),
+        detail !== '首采' ? detail : '',
+      ].filter(Boolean).join(' · ')
+    : [summary, `采样于 ${time(feed.sampledAt)} · ${detail}`,
+        source === 'Bluesky' && typeof row.description === 'string' && row.description,
+        source === 'X' && 'Tech Twitter 跟踪账号的滚动样本，不能代表 X 全站热搜或单条推文曝光。'].filter(Boolean).join('。');
+  const velocityLabel = hasPostPreview && postLikes > 0 && (badge === '首采' || badge === '持平')
+    ? `♥ ${compactCount(postLikes)} 赞`
+    : badge === '首采' ? `首采 #${row.rank}` : badge;
+
   return {
-    id, eventId: id, source, title: row.title, shortTitle: row.title.slice(0, 64),
+    id, eventId: id, source, title: displayTitle, shortTitle,
     author, summary, url, normalizedUrl: normalizeMaterialUrl(url), relatedSources,
-    excerpt: [summary, `采样于 ${time(feed.sampledAt)} · ${detail}`,
-      source === 'Bluesky' && typeof row.description === 'string' && row.description,
-      source === 'X' && 'Tech Twitter 跟踪账号的滚动样本，不能代表 X 全站热搜或单条推文曝光。'].filter(Boolean).join('。'),
+    excerpt,
     bucket: topicTag === 'AI 编程' ? 'coding_tools' : 'ai_hot',
     topicTag, channels: source === 'X' ? ['AI 热点', 'X 社区'] : ['AI 热点'],
     category: 'link', artKind: source === 'X' ? 'x_post' : 'code',
     query: row.title.slice(0, 80), angle: '先核对原始讨论和发布时间，再挑一条最有争议的说法做实测。',
     fetchedAt: feed.sampledAt, publishedAt: timing.publishedAt, dayGroup: timing.dayGroup,
-    publishedLabel: source === 'HN' ? timing.publishedLabel : `${timing.publishedLabel}采样`,
-    risingScore, velocityLabel: badge === '首采' ? `首采 #${row.rank}` : badge,
+    publishedLabel: source === 'HN' || (source === 'X' && row.postPublishedAt) ? timing.publishedLabel : `${timing.publishedLabel}采样`,
+    risingScore, velocityLabel,
   };
 }
 
