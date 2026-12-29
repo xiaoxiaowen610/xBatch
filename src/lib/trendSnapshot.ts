@@ -1,6 +1,8 @@
 import { parseTechTwitter, X_URL } from './trendSource';
 import type { DiscoverCandidate } from './discover';
 import { normalizeMaterialUrl } from './materials';
+import { xPostId } from './fxTwitter';
+import type { Material } from '../types';
 import { dateMeta, inferTopic, safeHttpUrl } from './risingFeeds';
 
 const SOURCES = ['X', 'Bluesky', 'HN'] as const;
@@ -108,6 +110,35 @@ function toCandidate(source: TrendSource, feed: TrendFeed, row: TrendRow, now: D
     publishedLabel: source === 'HN' ? timing.publishedLabel : `${timing.publishedLabel}采样`,
     risingScore, velocityLabel: badge === '首采' ? `首采 #${row.rank}` : badge,
   };
+}
+
+// A topic URL can outlive many different sample posts. Keep the first saved
+// topic intact. If today's post differs, give it a separate material key and
+// retain the search link as a reference. No saved content is migrated.
+export function separateTrendSamples(items: DiscoverCandidate[], materials: Material[]) {
+  const topics = new Map<string, Material>();
+  const direct = new Map<string, Material>();
+  for (const material of materials) {
+    if (material.deletedAt) continue;
+    const id = xPostId(material.url);
+    if (id) direct.set(id, material);
+    else if (material.normalizedUrl) topics.set(material.normalizedUrl, material);
+  }
+  return items.map(item => {
+    if (item.source !== 'X' || !item.id.startsWith('trend-X-')) return item;
+    const sample = item.relatedSources?.find(s => s.source === 'X' && xPostId(s.url));
+    if (!sample) return item;
+    const id = xPostId(sample.url)!;
+    const old = topics.get(item.normalizedUrl);
+    const previous = old?.article?.xPost?.id || old?.relatedSources?.filter(s => s.source === 'X').map(s => xPostId(s.url)).find(Boolean);
+    const saved = direct.get(id);
+    if (previous === id || (!old && !saved)) return item;
+    const url = saved?.url || sample.url;
+    return {
+      ...item, id: item.id + '-sample-' + id, url, normalizedUrl: normalizeMaterialUrl(url),
+      relatedSources: [...(item.relatedSources || []), { source: 'X', author: item.author, title: '话题搜索', url: item.url }],
+    };
+  });
 }
 
 function usable(feed: TrendFeed | undefined, now: Date): feed is TrendFeed {

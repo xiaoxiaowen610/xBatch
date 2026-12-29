@@ -214,7 +214,8 @@ export function ArticleModal({ source, preview = false, navigation, previews, on
   const alert = error ? <p className="form-error" role="alert">{error}</p>
     : !target && <p className="form-error" role="alert">仅支持公开 HTTPS 地址，请检查原始链接或粘贴摘录。</p>;
   const loading = status && <p className="quiet-note" role="status">{status}</p>;
-  const detail = post && <PostDetails post={post} sample={!xPostId(source.url)} />;
+  const sample = !xPostId(source.url) || !!source.discoverId?.startsWith('trend-X-');
+  const detail = post && <PostDetails post={post} sample={sample} />;
 
   if (reading) return <Modal title={isX ? 'X 原帖' : githubLabel || '原文阅读'}
     headerActions={navigation && <ReadingSteps {...navigation} onStep={step} disabled={saving} />}
@@ -238,7 +239,7 @@ export function ArticleModal({ source, preview = false, navigation, previews, on
       {loading}
       {post ? <div className="row wrap-row">
         <strong>{post.authorName} @{post.handle}</strong>
-        {!xPostId(source.url) && <span className="tag tag-blue">话题样本原帖</span>}
+        {sample && <span className="tag tag-blue">话题样本原帖</span>}
       </div> : <strong>{article.title}</strong>}
       {article.markdown && <article className="reader-copy">
         {githubLabel ? <MarkdownPreview body={cleanReadme(article.markdown)} /> : article.markdown}

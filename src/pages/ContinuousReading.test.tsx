@@ -153,3 +153,49 @@ it('旧快照提示直接重试，只刷新上升榜', async () => {
   expect(board.queryByRole('button', { name: '重试上升榜' })).toBeNull();
   expect(get).toHaveBeenCalledTimes(4);
 });
+
+it('同一话题更换样本后展示当前原帖，收藏和起稿都不会覆盖上一轮的笔记和正文', async () => {
+  const previous = render(<App />);
+  await screen.findByText('本次新增 3 条');
+  tap(showBoard(), /Codex/);
+  tap(dialog('选题线索详情'), '查看原文');
+  const original = dialog('X 原帖');
+  await original.findByText('作者的原文 111');
+  tap(original, '记观点');
+  fireEvent.change(screen.getByLabelText('我的观点'), { target: { value: '上次的批注' } });
+  tap(dialog('记观点'), '保存观点');
+  await waitFor(() => expect(screen.queryByLabelText('我的观点')).toBeNull());
+  tap(original, '保存正文');
+  await original.findByText('用正文起稿');
+  previous.unmount();
+
+  const next = await snapshot().json();
+  next.feeds.X.items[0].postId = '333';
+  vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+    url.includes('fxtwitter.com') ? post(url.split('/').at(-1)!) : Response.json(next)));
+  render(<App />);
+  await screen.findByRole('heading', { name: '发现' });
+  const board = showBoard();
+  fireEvent.click(await board.findByRole('button', { name: /Codex/ }));
+  const detail = dialog('选题线索详情');
+  expect(detail.getByRole('button', { name: '提取正文' })).toBeEnabled();
+  tap(detail, '查看原文');
+  const latest = dialog('X 原帖');
+  await latest.findByText('作者的原文 333');
+  expect(latest.getByRole('link', { name: '打开原文' })).toHaveAttribute('href', 'https://x.com/dev333/status/333');
+  tap(latest, '保存正文');
+  await latest.findByText('用正文起稿');
+  tap(latest, '记观点');
+  fireEvent.change(screen.getByLabelText('我的观点'), { target: { value: '本次的判断' } });
+  tap(dialog('记观点'), '保存并起稿');
+  expect(await screen.findByLabelText('稿件正文')).toHaveValue('本次的判断\n\nhttps://x.com/dev333/status/333');
+  const { materials } = await loadIdeasWorkspace();
+  expect(materials).toHaveLength(2);
+  const old = materials.find(m => m.article?.xPost?.id === '111')!;
+  const fresh = materials.find(m => m.article?.xPost?.id === '333')!;
+  expect(old.body).toContain('上次的批注');
+  expect(old.body).not.toContain('本次的判断');
+  expect(fresh.body).toContain('本次的判断');
+  expect(fresh.relatedSources?.some(s => s.url === old.url)).toBe(true);
+  expect((await loadWorkspace()).drafts[0].materialIds).toEqual([fresh.id]);
+});

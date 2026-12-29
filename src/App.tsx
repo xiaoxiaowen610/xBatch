@@ -4,6 +4,7 @@ import { AiDraftModal } from './components/AiDraftModal';
 import { ArticleModal } from './components/ArticleModal';
 import { importShortPosts } from './lib/db';
 import { readingTarget } from './lib/article';
+import { separateTrendSamples } from './lib/trendSnapshot';
 import { xPostId } from './lib/fxTwitter';
 import type { AiDraftContext } from './lib/aiDrafts';
 import { AccountModal } from './components/AccountModal';
@@ -112,7 +113,14 @@ function materialToMergeItem(material: Material): MergeableSourceItem {
 export default function App() {
   const workspace = useWorkspace();
   const [page, setPage] = useState<Page | 'not-found'>(routeFromHash);
-  const discovery = useDiscoveryFeeds(workspace.ready, Boolean(workspace.session), page === 'discover');
+  const feeds = useDiscoveryFeeds(workspace.ready, Boolean(workspace.session), page === 'discover');
+  const sourceStates = useMemo(() => {
+    const trend = feeds.sourceStates.trend_snapshot;
+    if (!trend.candidates.length || !workspace.materials.length) return feeds.sourceStates;
+    const candidates = separateTrendSamples(trend.candidates, workspace.materials);
+    return { ...feeds.sourceStates, trend_snapshot: { ...trend, candidates } };
+  }, [feeds.sourceStates, workspace.materials]);
+  const discovery = { ...feeds, sourceStates };
   const [selectedId, setSelectedId] = useState(() => readPreference('xbatch.lastDraft'));
   const [activeId, setActiveIdState] = useState(() => readPreference('xbatch.nextDraft'));
   const [accountOpen, setAccountOpen] = useState(false);
@@ -930,8 +938,9 @@ export default function App() {
         onClose={() => setReading(null)}
         onSave={async article => {
           const { key: _key, existingMaterialId, ...item } = articleSource;
-          const existing = workspace.materials.find(m => m.id === existingMaterialId ||
-            (m.normalizedUrl && m.normalizedUrl === normalizeMaterialUrl(item.url)));
+          const existing = existingMaterialId
+            ? workspace.materials.find(m => m.id === existingMaterialId && !m.deletedAt)
+            : findDuplicateMaterial(workspace.materials, item.url);
           if (existingMaterialId && !existing) throw new Error('来源已移除，请重新选择。');
           const result = await workspace.saveMaterial({
             ...(existing || item), article, relatedSources: item.relatedSources || existing?.relatedSources,
